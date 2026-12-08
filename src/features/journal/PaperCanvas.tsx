@@ -1,0 +1,242 @@
+import { useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent,
+  type PointerEvent, type ReactNode } from 'react'
+import { MoveDiagonal, X } from 'lucide-react'
+import type { JournalTheme } from '../../domain/journalTheme'
+import type { PaperPlacement, PaperPlacements } from './draft'
+
+export type PaperObject = {
+  id: string
+  label: string
+  sectionId?: string
+  removal?: 'accent' | 'closing' | { entryId: string }
+}
+
+export interface PaperEditing {
+  selection: PaperObject | null
+  select: (object: PaperObject | null) => void
+  place: (object: PaperObject, placement: PaperPlacement) => void
+  remove: (object: PaperObject) => void
+}
+
+const defaultPlacement: PaperPlacement = { x: 0, y: 0, scale: 1 }
+const minScale = .35
+const maxScale = 3
+
+type Bind = (object: PaperObject, style?: CSSProperties) => HTMLAttributes<HTMLElement>
+type Rect = { x: number; y: number; width: number; height: number }
+type Gesture = {
+  object: PaperObject
+  placement: PaperPlacement
+  frame: Rect
+  paper: { width: number; height: number }
+  start: { x: number; y: number }
+  pointerId: number
+  mode: 'move' | 'resize'
+}
+
+function paperBounds(paper: HTMLElement, target: HTMLElement) {
+  const { left, top, width, height } = paper.getBoundingClientRect()
+  const object = target.getBoundingClientRect()
+  return {
+    paper: { width, height },
+    frame: { x: object.left - left, y: object.top - top, width: object.width, height: object.height },
+  }
+}
+
+function clamp(value: number, minimum: number, maximum: number) {
+  return Math.min(Math.max(minimum, maximum), Math.max(minimum, value))
+}
+
+function changedPlacement(
+  { frame, paper, placement, mode }: Pick<Gesture, 'frame' | 'paper' | 'placement' | 'mode'>,
+  dx: number, dy: number,
+): PaperPlacement {
+  const unit = paper.width / 100
+  const inset = Math.min(5, unit)
+  if (mode === 'move') {
+    // Include the current placement in the range so an existing near-edge object can move inward.
+    const x = clamp(dx, Math.min(0, inset - frame.x), Math.max(0, paper.width - frame.x - frame.width - inset))
+    const y = clamp(dy, Math.min(0, inset - frame.y), Math.max(0, paper.height - frame.y - frame.height - inset))
+    return { ...placement, x: placement.x + x / unit, y: placement.y + y / unit }
+  }
+  const diagonal = Math.max(1, frame.width ** 2 + frame.height ** 2)
+  const factor = 1 + (frame.width * dx + frame.height * dy) / diagonal
+  const available = Math.min(
+    (paper.width - frame.x - inset) / Math.max(1, frame.width),
+    (paper.height - frame.y - inset) / Math.max(1, frame.height),
+  )
+  const maximum = Math.min(maxScale, placement.scale * Math.max(1, available))
+  return { ...placement, scale: clamp(placement.scale * factor, minScale, maximum) }
+}
+
+function isSamePlacement(a: PaperPlacement, b: PaperPlacement) {
+  return Math.abs(a.x - b.x) < 1e-5 && Math.abs(a.y - b.y) < 1e-5 && Math.abs(a.scale - b.scale) < 1e-5
+}
+
+export function paperId(...parts: string[]) {
+  return JSON.stringify(parts)
+}
+
+function luminance(hex: string) {
+  const [red, green, blue] = [1, 3, 5].map(offset => {
+    const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255
+    return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4
+  })
+  return .2126 * red + .7152 * green + .0722 * blue
+}
+
+function readableColor(color: string, background: number, fallback: string) {
+  const foreground = luminance(color)
+  const contrast = (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05)
+  return contrast >= 4.5 ? color : fallback
+}
+
+function themeProperties(theme: JournalTheme): CSSProperties {
+  const background = luminance(theme.paper)
+  const preferredInk = background > .179 ? '#000000' : '#ffffff'
+  const ink = readableColor(theme.ink, background, preferredInk)
+  return {
+    '--theme-paper': theme.paper,
+    '--theme-ink': ink,
+    '--theme-accent': theme.accent,
+    '--theme-accent-ink': readableColor(theme.accent, background, ink),
+    '--theme-muted': theme.muted,
+  } as CSSProperties
+}
+
+export function PaperCanvas({ label, variant, placements, editor, theme, children }: {
+  label: string
+  variant: 'cover' | 'story'
+  placements?: PaperPlacements
+  editor?: PaperEditing
+  theme?: JournalTheme
+  children: (bind: Bind) => ReactNode
+}) {
+  const page = useRef<HTMLElement>(null)
+  const gesture = useRef<Gesture | null>(null)
+  const [preview, setPreview] = useState<{ id: string; placement: PaperPlacement } | null>(null)
+  const [outline, setOutline] = useState<Rect | null>(null)
+  const selection = editor?.selection
+
+  useLayoutEffect(() => {
+    const paper = page.current
+    const target = paper?.querySelector<HTMLElement>('[data-paper-selected]')
+    if (!paper || !target) {
+      setOutline(null)
+      return
+    }
+    const read = () => setOutline(paperBounds(paper, target).frame)
+    read()
+    const observer = new ResizeObserver(read)
+    observer.observe(paper)
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [selection, preview, placements, children])
+
+  function begin(event: PointerEvent<HTMLElement>, object: PaperObject, target: HTMLElement, mode: Gesture['mode']) {
+    if (!editor || !page.current || event.button !== 0 || gesture.current) return
+    event.stopPropagation()
+    event.preventDefault()
+    editor.select(object)
+    target.focus({ preventScroll: true })
+    gesture.current = {
+      object, mode,
+      placement: placements?.[object.id] ?? defaultPlacement,
+      ...paperBounds(page.current, target),
+      start: { x: event.clientX, y: event.clientY },
+      pointerId: event.pointerId,
+    }
+    page.current.setPointerCapture(event.pointerId)
+  }
+
+  function move(event: PointerEvent<HTMLElement>, finish = false) {
+    const action = gesture.current
+    if (!action || action.pointerId !== event.pointerId) return
+    const next = changedPlacement(action, event.clientX - action.start.x, event.clientY - action.start.y)
+    if (finish) {
+      gesture.current = null
+      setPreview(null)
+      if (!isSamePlacement(next, action.placement)) editor?.place(action.object, next)
+    } else {
+      setPreview({ id: action.object.id, placement: next })
+    }
+  }
+
+  function cancel(event: PointerEvent<HTMLElement>) {
+    if (gesture.current?.pointerId !== event.pointerId) return
+    gesture.current = null
+    setPreview(null)
+  }
+
+  function resize(event: PointerEvent<HTMLButtonElement>) {
+    const target = page.current?.querySelector<HTMLElement>('[data-paper-selected]')
+    if (selection && target) begin(event, selection, target, 'resize')
+  }
+
+  function adjustByKeyboard(event: KeyboardEvent<HTMLElement>, object: PaperObject) {
+    if (!editor || !page.current) return
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault()
+      editor.remove(object)
+      return
+    }
+    if (event.key === 'Escape') {
+      editor.select(null)
+      return
+    }
+    if (event.metaKey || event.altKey || event.ctrlKey) return
+    const movement = {
+      ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], '+': [1, 1], '=': [1, 1], '-': [-1, -1],
+    } as Record<string, [number, number]>
+    const direction = movement[event.key]
+    if (!direction) return
+    event.preventDefault()
+    const placement = placements?.[object.id] ?? defaultPlacement
+    const bounds = paperBounds(page.current, event.currentTarget)
+    const step = bounds.paper.width * (event.shiftKey ? .025 : .0075)
+    const mode = event.key.startsWith('Arrow') ? 'move' : 'resize'
+    const next = changedPlacement({ ...bounds, placement, mode }, direction[0] * step, direction[1] * step)
+    if (!isSamePlacement(next, placement)) editor.place(object, next)
+  }
+
+  function bind(object: PaperObject, style?: CSSProperties): HTMLAttributes<HTMLElement> {
+    const placement = preview?.id === object.id ? preview.placement : placements?.[object.id]
+    const visual = placement && !isSamePlacement(placement, defaultPlacement) ? {
+      ...style, translate: `${placement.x}cqw ${placement.y}cqw`, scale: String(placement.scale), transformOrigin: 'top left',
+    } : style
+    const attributes: HTMLAttributes<HTMLElement> = { style: visual, hidden: placement?.hidden }
+    if (!editor || placement?.hidden) return attributes
+    return {
+      ...attributes,
+      tabIndex: 0,
+      'aria-label': object.label,
+      onFocus: (event) => {
+        if (event.target === event.currentTarget) editor.select(object)
+      },
+      onPointerDown: (event) => begin(event, object, event.currentTarget, 'move'),
+      onKeyDown: (event) => adjustByKeyboard(event, object),
+      ...{ 'data-paper-object': '', 'data-paper-selected': selection?.id === object.id ? '' : undefined },
+    }
+  }
+
+  return (
+    <article className={`journal-paper journal-paper--${variant}${editor ? ' journal-paper--editing' : ''}`} ref={page} aria-label={label}
+      data-theme={theme?.motif} data-heading-style={theme?.headingStyle} data-title-align={theme?.titleAlign}
+      data-date-style={theme?.dateStyle} style={theme ? themeProperties(theme) : undefined}
+      onPointerDown={editor ? () => editor.select(null) : undefined}
+      onPointerMove={editor ? move : undefined}
+      onPointerUp={editor ? (event) => move(event, true) : undefined}
+      onPointerCancel={editor ? cancel : undefined}
+      onLostPointerCapture={editor ? cancel : undefined}>
+      {children(bind)}
+      {selection && outline && editor && (
+        <div className="journal-paper-selection" style={{ left: outline.x, top: outline.y, width: outline.width, height: outline.height }}>
+          <button type="button" className="journal-paper-selection__remove" aria-label={'删除' + selection.label}
+            title="删除" onPointerDown={(event) => event.stopPropagation()} onClick={() => editor.remove(selection)}><X size={15} /></button>
+          <button type="button" className="journal-paper-selection__resize" aria-label={'缩放' + selection.label}
+            title="拖动缩放" onPointerDown={resize}><MoveDiagonal size={15} /></button>
+        </div>
+      )}
+    </article>
+  )
+}

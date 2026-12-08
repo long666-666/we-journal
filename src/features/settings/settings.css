@@ -1,0 +1,221 @@
+.preferences-page {
+  width: min(100%, 980px);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 48px;
+}
+
+.preferences-card {
+  padding: clamp(15px, 2.5vw, 26px);
+}
+
+.preferences-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 17px;
+}
+
+.preferences-card h2 {
+  font-size: clamp(1rem, 1.6vw, 1.25rem);
+}
+
+.preferences-card-header p,
+.preferences-muted-note {
+  color: var(--muted);
+  font-size: .89rem;
+  line-height: 1.6;
+  margin: 6px 0 0;
+}
+
+.preferences-data {
+  margin: 0;
+}
+
+.preferences-data-row,
+.preferences-field {
+  display: grid;
+  align-items: start;
+  gap: 14px;
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+
+.preferences-data-row {
+  grid-template-columns: minmax(100px, 1fr) minmax(150px, 1.55fr) minmax(175px, 2fr);
+  align-items: center;
+}
+
+.preferences-data-row:last-child,
+.preferences-key-row {
+  padding-bottom: 0;
+}
+
+.preferences-field {
+  grid-template-columns: minmax(160px, 1fr) minmax(0, 2.4fr);
+}
+
+.preferences-data dd {
+  margin: 0;
+}
+
+.preferences-data strong,
+.preferences-field strong {
+  display: block;
+  font-weight: 650;
+}
+
+.preferences-data small,
+.preferences-field small {
+  margin-top: 3px;
+  display: block;
+  color: var(--muted);
+  font-size: .83rem;
+}
+
+.preferences-data-value {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--muted);
+  line-height: 1.45;
+  font-size: .89rem;
+}
+
+.preferences-data-value > span {
+  padding: 0 3px;
+}
+
+.preferences-filenames {
+  display: grid;
+  gap: 5px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-family: ui-monospace, "Microsoft YaHei", monospace;
+}
+
+.preferences-state {
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: .78rem;
+  white-space: nowrap;
+}
+
+.preferences-state.is-configured {
+  color: #ffd4c1;
+  background: #4d352c;
+  border-color: #704f42;
+}
+
+.preferences-form input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 7px 10px;
+  border: 1px solid #56463d;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.preferences-form input:disabled {
+  opacity: .65;
+}
+
+.preferences-form input::placeholder {
+  color: #a88f83;
+}
+
+.preferences-key-clear {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: .84rem;
+}
+
+.preferences-key-clear input {
+  accent-color: var(--accent);
+}
+
+.preferences-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.preferences-data .preferences-actions .button {
+  min-height: 35px;
+  padding: 5px 8px;
+  font-size: .85rem;
+}
+
+.preferences-actions .preferences-disconnect {
+  background: transparent;
+  color: var(--muted);
+}
+
+.preferences-sync-row {
+  grid-template-columns: 1fr auto;
+}
+
+.preferences-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 17px;
+}
+
+.preferences-feedback {
+  flex: 1 1 180px;
+  margin: 0;
+  color: #ead4aa;
+  font-size: .87rem;
+  overflow-wrap: anywhere;
+}
+
+.preferences-feedback.is-error {
+  color: #fabaa9;
+}
+
+.preferences-about {
+  min-height: 106px;
+}
+
+@media (max-width: 860px) {
+  .preferences-data-row {
+    grid-template-columns: minmax(120px, .8fr) minmax(0, 1.2fr);
+    gap: 9px 12px;
+  }
+
+  .preferences-data-row:not(.preferences-sync-row) .preferences-actions {
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 600px) {
+  .preferences-field,
+  .preferences-data-row:not(.preferences-sync-row) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .preferences-data-row:not(.preferences-sync-row) .preferences-actions {
+    grid-column: 1;
+    justify-content: flex-start;
+  }
+}

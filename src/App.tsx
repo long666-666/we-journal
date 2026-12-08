@@ -1,0 +1,370 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AudioLines, BarChart3, BookOpen, ClipboardList, House, Network, RefreshCw, Search, Settings, Upload, X } from 'lucide-react';
+import { mergeArchive, parseArchive, readArchive, readMoectDirectory, saveArchive } from './domain/archive';
+import { demoArchive } from './domain/fixture';
+import type { Archive } from './domain/types';
+import { analysisMessages, demoContactEvents, readContactAnalysis, requestContactAnalysis, saveContactAnalysis, type ContactAnalysis, type DateRange } from './domain/contactEvents';
+import Galaxy from './features/galaxy/Galaxy';
+import Journal from './features/journal/Journal';
+import { readJournalDraft } from './features/journal/draft';
+import { Annual, ArchiveSearch, Chat, ContactProfile, Dashboard, Library } from './features/overview/Overview';
+import SettingsPage from './features/settings/SettingsPage';
+
+type View = 'home' | 'galaxy' | 'annual' | 'library' | 'journal' | 'chat' | 'contact' | 'search' | 'settings';
+type Route = { view: View; contactId?: string; messageId?: string };
+type FileHandle = { getFile(): Promise<File>; name: string };
+type FilePicker = (options: { multiple: boolean; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<FileHandle[]>;
+
+const navigation = [
+  { view: 'home', name: '首页', icon: House },
+  { view: 'galaxy', name: '关系网', icon: Network },
+  { view: 'annual', name: '年度报告', icon: BarChart3 },
+  { view: 'library', name: '回忆册', icon: BookOpen },
+  { view: 'search', name: '搜索', icon: Search },
+] as const;
+const knownViews = new Set<string>([...navigation.map(({ view }) => view), 'journal', 'contact', 'chat', 'settings']);
+const emptyArchive: Archive = { contacts: [], messages: [] };
+const affinityKey = (id: string) => 'wejourney.affinity.v1.' + id;
+
+function readAffinity(id: string) {
+  try {
+    const raw = localStorage.getItem(affinityKey(id));
+    if (raw === null) return undefined;
+    if (raw === 'null') return null;
+    const number = Number(raw);
+    return Number.isInteger(number) && number >= 0 && number <= 100 ? number : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readRoute(): Route {
+  try {
+    const [view, contactId, messageId] = location.hash.slice(1).split('/').map(decodeURIComponent);
+    return knownViews.has(view) ? { view: view as View, contactId, messageId } : { view: 'home' };
+  } catch {
+    return { view: 'home' };
+  }
+}
+
+function navigate(view: View, contactId?: string, messageId?: string) {
+  location.hash = [view, contactId, messageId].filter(Boolean).map(value => encodeURIComponent(value!)).join('/');
+}
+
+export default function App() {
+  const [storedArchive, setArchive] = useState(readArchive);
+  const [affinities, setAffinities] = useState(() => new Map<string, number | null>());
+  const [analyses, setAnalyses] = useState(() => new Map<string, ContactAnalysis>());
+  const [profileStatus, setProfileStatus] = useState(() => new Map<string, string>());
+  const profileJobs = useRef(new Map<string, AbortController>());
+  const archive = useMemo(() => storedArchive ? {
+    messages: storedArchive.messages,
+    contacts: storedArchive.contacts.map(contact => {
+      const value = affinities.has(contact.id) ? affinities.get(contact.id) : readAffinity(contact.id);
+      return value === undefined ? contact : { ...contact, affinity: value ?? undefined };
+    }),
+  } : demoArchive, [storedArchive, affinities]);
+  const currentArchive = useRef(storedArchive);
+  const [route, setRoute] = useState(readRoute);
+  const [selectedId, setSelectedId] = useState('ayuan');
+  const [autoSync, setAutoSync] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [sourceNames, setSourceNames] = useState<string[]>([]);
+  const sourceHandles = useRef<FileHandle[]>([]);
+  const sourceVersions = useRef(new Map<FileHandle, string>());
+  const busy = useRef(false);
+  const returnFromChat = useRef<Route>({ view: 'home' });
+  const importInput = useRef<HTMLInputElement>(null);
+  const importDirectoryInput = useRef<HTMLInputElement>(null);
+  const importDialog = useRef<HTMLDialogElement>(null);
+  const contact = archive.contacts.find(item => item.id === route.contactId);
+  const contactMessages = useMemo(() => archive.messages.filter(item => item.contactId === route.contactId), [archive.messages, route.contactId]);
+  const analysis = storedArchive && contact ? analyses.get(contact.id) ?? readContactAnalysis(contact.id) : undefined;
+  const demoContact = !storedArchive && contact?.id === 'ayuan';
+  const picker = (window as Window & { showOpenFilePicker?: FilePicker }).showOpenFilePicker;
+  const origin = route.view === 'chat' ? returnFromChat.current.view : route.view;
+  const activeView = origin === 'journal' ? 'library' : origin === 'contact' ? 'home' : origin;
+
+  useEffect(() => {
+    const changed = () => setRoute(readRoute());
+    window.addEventListener('hashchange', changed);
+    return () => window.removeEventListener('hashchange', changed);
+  }, []);
+  useEffect(() => {
+    if (route.view === 'settings' && route.contactId === 'workflow-log') {
+      document.getElementById('workflow-log')?.scrollIntoView({ block: 'start' });
+    }
+  }, [route]);
+  useEffect(() => {
+    const jobs = profileJobs.current;
+    return () => {
+      for (const controller of jobs.values()) controller.abort();
+      jobs.clear();
+    };
+  }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const id = window.setTimeout(() => setNotice(''), 6500);
+    return () => window.clearTimeout(id);
+  }, [notice]);
+  useEffect(() => {
+    if (importOpen) importDialog.current?.showModal();
+    else importDialog.current?.close();
+  }, [importOpen]);
+
+  const commit = useCallback((next: Archive) => {
+    const added = next.messages.length - (currentArchive.current?.messages.length ?? 0);
+    saveArchive(next);
+    currentArchive.current = next;
+    setArchive(next);
+    return added;
+  }, []);
+
+  const importFiles = useCallback(async (files: File[], fromMoectDirectory = false) => {
+    if (!files.length) return;
+    if (busy.current) {
+      setNotice('档案正在更新，完成后可以重新选择导入文件。');
+      return;
+    }
+    busy.current = true;
+    setUpdating(true);
+    try {
+      let next = currentArchive.current ?? emptyArchive;
+      if (fromMoectDirectory) {
+        next = mergeArchive(next, await readMoectDirectory(files));
+      } else {
+        for (const file of files) next = mergeArchive(next, parseArchive(await file.text(), file.name));
+      }
+      const added = commit(next);
+      setImportOpen(false);
+      setNotice(added ? `已导入 ${added.toLocaleString('zh-CN')} 条消息。` : '这些消息已在本地档案中。');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : '导入失败，请检查文件格式。');
+    } finally {
+      busy.current = false;
+      setUpdating(false);
+    }
+  }, [commit]);
+
+  const refresh = useCallback(async (quiet = false) => {
+    if (busy.current) return;
+    const handles = sourceHandles.current;
+    if (!handles.length) {
+      if (!quiet) setNotice('请先连接一个本地聊天文件，再检查文件更新。');
+      return;
+    }
+    busy.current = true;
+    if (!quiet) setUpdating(true);
+    try {
+      let next = currentArchive.current ?? emptyArchive;
+      const changes = new Map<FileHandle, string>();
+      for (const handle of handles) {
+        const file = await handle.getFile();
+        const signature = `${file.lastModified}:${file.size}`;
+        if (signature !== sourceVersions.current.get(handle)) {
+          next = mergeArchive(next, parseArchive(await file.text(), file.name));
+          changes.set(handle, signature);
+        }
+      }
+      if (sourceHandles.current !== handles) return;
+      const added = changes.size ? commit(next) : 0;
+      for (const [handle, signature] of changes) sourceVersions.current.set(handle, signature);
+      if (added || !quiet) setNotice(added ? `同步新增 ${added} 条消息。` : '本地档案已是最新。');
+    } catch (error) {
+      if (sourceHandles.current !== handles) return;
+      setAutoSync(false);
+      setNotice(error instanceof Error ? error.message : '读取本地文件失败，请重新连接。');
+    } finally {
+      busy.current = false;
+      if (!quiet) setUpdating(false);
+    }
+  }, [commit]);
+
+  useEffect(() => {
+    if (!autoSync) return;
+    const id = window.setInterval(() => void refresh(true), 8000);
+    return () => window.clearInterval(id);
+  }, [autoSync, refresh]);
+
+  async function connectFiles() {
+    if (!picker) return;
+    if (busy.current) {
+      setNotice('档案正在更新，完成后可以连接新的文件。');
+      return;
+    }
+    try {
+      const handles = await picker.call(window, {
+        multiple: true,
+        types: [{ description: '聊天档案', accept: { 'text/plain': ['.txt'], 'application/json': ['.json'], 'application/x-ndjson': ['.jsonl', '.ndjson'] } }],
+      });
+      if (!handles.length) return;
+      if (busy.current) {
+        setNotice('档案正在更新，完成后可以重新连接文件。');
+        return;
+      }
+      sourceHandles.current = handles;
+      sourceVersions.current.clear();
+      setSourceNames(handles.map(handle => handle.name));
+      setImportOpen(false);
+      await refresh();
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        setNotice('浏览器无法连接文件，可使用「选择文件」导入。');
+      }
+    }
+  }
+
+  function disconnectFiles() {
+    sourceHandles.current = [];
+    sourceVersions.current.clear();
+    setSourceNames([]);
+    setAutoSync(false);
+    setNotice('已断开文件连接，已导入的聊天仍可查看。');
+  }
+
+  function toggleSync() {
+    if (!sourceHandles.current.length) {
+      setImportOpen(true);
+      return;
+    }
+    setAutoSync(!autoSync);
+    if (!autoSync) void refresh();
+  }
+
+  function openChat(contactId: string, messageId?: string) {
+    if (route.view !== 'chat') returnFromChat.current = route.view === 'journal' ? { view: 'journal', contactId } : route;
+    navigate('chat', contactId, messageId);
+  }
+
+  function rememberAnalysis(contactId: string, result: ContactAnalysis) {
+    setAnalyses(current => new Map(current).set(contactId, result));
+    return saveContactAnalysis(contactId, result);
+  }
+
+  async function analyzeProfile(range: DateRange) {
+    if (!contact || profileJobs.current.has(contact.id)) return;
+    const selected = analysisMessages(contactMessages, range);
+    const id = contact.id;
+    const controller = new AbortController();
+    profileJobs.current.set(id, controller);
+    setProfileStatus(current => new Map(current).set(id, ''));
+    let detail = '';
+    try {
+      const result = await requestContactAnalysis(contact, selected, range, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!rememberAnalysis(id, result)) detail = '分析已完成，本次结果暂时保留在当前页面会话中。';
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      detail = error instanceof Error ? error.message : '分析失败，请稍后重试。';
+    } finally {
+      if (profileJobs.current.get(id) === controller) {
+        profileJobs.current.delete(id);
+        setProfileStatus(current => new Map(current).set(id, detail));
+      }
+    }
+  }
+
+  function updateAffinity(contactId: string, value: number | null) {
+    setAffinities(current => new Map(current).set(contactId, value));
+    try {
+      localStorage.setItem(affinityKey(contactId), JSON.stringify(value));
+    } catch {
+      setNotice('本机存储不可用，好感度暂时保留在当前页面会话中。');
+    }
+  }
+
+  const title = navigation.find(item => item.view === route.view)?.name
+    ?? (route.view === 'settings' ? '设置' : contact?.name ?? '好友档案');
+  const home = <Dashboard archive={archive} demo={!storedArchive} onOpenContact={(id) => navigate('contact', id)} onOpenJournal={(id) => navigate('journal', id)} />;
+  let page = home;
+  if (route.view === 'galaxy') page = <Galaxy archive={archive} selectedId={selectedId} onSelect={setSelectedId} onOpenContact={(id) => navigate('contact', id)} onOpenJournal={(id) => navigate('journal', id)} />;
+  if (route.view === 'annual') page = <Annual archive={archive} onOpenContact={(id) => navigate('contact', id)} />;
+  if (route.view === 'search') page = <ArchiveSearch archive={archive} onOpenChat={openChat} />;
+  if (route.view === 'library') page = <Library archive={archive} onOpenJournal={(id) => navigate('journal', id)} />;
+  if (route.view === 'contact' && contact) {
+    const savedBook = readJournalDraft(contact.id, demoContact);
+    const linkedEvents = savedBook?.sections.flatMap(section => section.eventIds ?? []) ?? (demoContact ? ['demo-qingdao'] : []);
+    const isPrivate = contact.kind === 'private';
+    page = <ContactProfile key={contact.id} contact={contact} messages={contactMessages}
+      onOpenChat={(id) => openChat(contact.id, id)}
+      onOpenJournal={isPrivate ? () => navigate('journal', contact.id) : undefined}
+      events={demoContact ? demoContactEvents : analysis?.events}
+      analysisRange={analysis?.range}
+      analysisBusy={profileJobs.current.has(contact.id)}
+      analysisNotice={profileStatus.get(contact.id)}
+      onAnalyze={storedArchive && isPrivate ? (start, end) => void analyzeProfile({ start, end }) : undefined}
+      affinity={contact.affinity}
+      onAffinity={storedArchive && isPrivate ? value => updateAffinity(contact.id, value) : undefined}
+      journalEventIds={linkedEvents}
+      onOpenEventJournal={isPrivate ? eventId => navigate('journal', contact.id, eventId) : undefined}
+    />;
+  }
+  if (route.view === 'journal' && contact?.kind === 'private') page = <Journal
+    key={JSON.stringify([contact.id, route.messageId])} contact={contact} messages={contactMessages} demo={demoContact}
+    analysis={analysis} analysisBusy={profileJobs.current.has(contact.id)} eventId={route.messageId}
+    onAnalysis={result => rememberAnalysis(contact.id, result)} onOpenChat={openChat}
+  />;
+  if (route.view === 'chat' && contact) page = <Chat key={contact.id} contact={contact} messages={contactMessages} messageId={route.messageId} onBack={() => { const back = returnFromChat.current; navigate(back.view, back.contactId, back.messageId); }} backLabel={returnFromChat.current.view === 'journal' ? '返回回忆册' : '返回'} />;
+  if (((route.view === 'chat' || route.view === 'contact') && !contact) || (route.view === 'journal' && contact?.kind !== 'private')) {
+    page = <section className="workspace"><h1>找不到这份档案</h1><a className="button" href="#home">返回首页</a></section>;
+  }
+  if (route.view === 'settings') page = <SettingsPage
+    sourceNames={sourceNames}
+    autoSync={autoSync}
+    canConnect={Boolean(picker)}
+    updating={updating}
+    onImport={() => setImportOpen(true)}
+    onConnect={() => void connectFiles()}
+    onRefresh={() => void refresh()}
+    onDisconnect={disconnectFiles}
+    onToggleSync={toggleSync}
+    contactCount={storedArchive?.contacts.length ?? 0}
+    messageCount={storedArchive?.messages.length ?? 0}
+  />;
+
+  return <div className="app-shell">
+    <aside className="app-sidebar">
+      <a className="wordmark" href="#home" aria-label="wejourney 首页"><AudioLines size={27} aria-hidden="true" /><span>wejourney</span></a>
+      <nav aria-label="主导航">
+        {navigation.map(({ view, name, icon: Icon }) => <a key={view} className={activeView === view ? 'is-active' : ''} aria-current={activeView === view ? 'page' : undefined} href={`#${view}`}><Icon size={22} aria-hidden="true" /><span>{name}</span></a>)}
+      </nav>
+      <div className="sidebar-utilities">
+        <a className="settings-link" href="#settings/workflow-log" aria-current={route.view === 'settings' && route.contactId === 'workflow-log' ? 'page' : undefined}><ClipboardList size={21} aria-hidden="true" /><span>后台日志</span></a>
+        <a className="settings-link" href="#settings" aria-current={route.view === 'settings' && route.contactId !== 'workflow-log' ? 'page' : undefined}><Settings size={21} aria-hidden="true" /><span>设置</span></a>
+      </div>
+    </aside>
+    <main className={`app-main view-${route.view}`}>
+      {!(route.view === 'journal' && contact?.kind === 'private' || route.view === 'chat' && contact) && <header className="app-topbar">
+        <div className="topbar-heading"><span className="topbar-title">{title}</span>{!storedArchive && route.view !== 'settings' && <span className="demo-label">演示档案</span>}</div>
+        {route.view !== 'settings' && <div className="topbar-actions">
+          <button className="button sync-button" type="button" role="switch" aria-checked={autoSync} onClick={toggleSync}>实时同步<span className="switch-track" aria-hidden="true" /></button>
+          <button type="button" className="button" disabled={updating} onClick={() => void refresh()}><RefreshCw size={17} aria-hidden="true" /><span>更新数据</span></button>
+          <button type="button" className="button accent-button" onClick={() => setImportOpen(true)}><Upload size={18} aria-hidden="true" /><span>导入聊天</span></button>
+        </div>}
+      </header>}
+      {page}
+    </main>
+    <dialog className="import-dialog panel" ref={importDialog} onClose={() => setImportOpen(false)}>
+      <div className="dialog-title"><h2>导入聊天</h2><button type="button" className="icon-button" aria-label="关闭导入窗口" onClick={() => setImportOpen(false)}><X size={20} /></button></div>
+      <p>支持 JSON、JSONL 和带日期的双人 TXT。Moect 的离线 HTML 归档可直接选择文件夹。</p>
+      <div className="dialog-actions">
+        <button type="button" className="button accent-button" disabled={updating} onClick={() => importInput.current?.click()}>选择文件</button>
+        <button type="button" className="button" disabled={updating} onClick={() => importDirectoryInput.current?.click()}>选择 Moect 文件夹</button>
+        {picker && <button type="button" className="button" disabled={updating} onClick={() => void connectFiles()}>连接本地文件</button>}
+      </div>
+      <p className="format-hint">选择包含 <code>index.html</code> 和聊天分片的完整 Moect 导出文件夹。</p>
+      {importOpen && (updating || notice) && <p className="dialog-notice" role="status">{updating ? '正在读取聊天档案…' : notice}</p>}
+      <input type="file" multiple accept=".txt,.json,.jsonl,.ndjson" hidden ref={importInput} onChange={event => {
+        void importFiles(Array.from(event.currentTarget.files ?? []));
+        event.currentTarget.value = '';
+      }} />
+      <input type="file" aria-label="Moect 导出文件夹" webkitdirectory="" multiple hidden ref={importDirectoryInput} onChange={event => {
+        void importFiles(Array.from(event.currentTarget.files ?? []), true);
+        event.currentTarget.value = '';
+      }} />
+    </dialog>
+    {!importOpen && notice && <div className="toast" role="status">{notice}</div>}
+  </div>;
+}

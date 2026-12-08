@@ -1,0 +1,30 @@
+.workflow-logs { scroll-margin-top: 1rem; }
+.workflow-logs__empty { color: var(--muted); margin: 0; }
+.workflow-logs__runs { display: grid; gap: .7rem; min-width: 0; }
+.workflow-logs__run { border: 1px solid var(--line); border-radius: .6rem; min-width: 0; }
+.workflow-logs__run > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  padding: .7rem .8rem;
+}
+.workflow-logs__run > summary::before { content: '›'; color: var(--accent-hover); flex: none; }
+.workflow-logs__run[open] > summary::before { transform: rotate(90deg); }
+.workflow-logs__run-title { display: grid; flex: 1 1 auto; gap: .25rem; min-width: 0; }
+.workflow-logs__run-title strong { overflow-wrap: anywhere; }
+.workflow-logs__run-title time, .workflow-logs__step-title small, .workflow-logs__range { color: var(--muted); font-size: .82rem; }
+.workflow-logs__state { flex: none; border: 1px solid var(--line); border-radius: 2rem; padding: .05rem .4rem; font-size: .75rem; color: var(--muted); }
+.workflow-logs__state[data-state='running'] { color: #e4bd75; border-color: #a07b3b; }
+.workflow-logs__state[data-state='done'] { color: #a7c48b; border-color: #657c54; }
+.workflow-logs__state[data-state='failed'] { color: #f4b79d; border-color: #a56754; }
+.workflow-logs__range { margin: 0 .8rem; }
+.workflow-logs__steps { list-style: none; margin: .55rem 0 0; padding: 0 .8rem .7rem; display: grid; gap: .12rem; }
+.workflow-logs__steps li { padding: .6rem 0 .45rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.workflow-logs__step-title { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.workflow-logs__steps p { color: var(--muted); font-size: .87rem; margin: .28rem 0 0; }
+.workflow-logs__steps li[data-state='failed'] p { color: #f4b79d; }
+.workflow-logs__details { margin-top: .38rem; font-size: .85rem; }
+.workflow-logs__details summary { color: var(--accent-hover); cursor: pointer; }
+.workflow-logs__details pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.6; margin: .4rem 0 .1rem; padding: .55rem; border-radius: .4rem; background: var(--bg); }
+.workflow-logs__details img { display: block; margin-top: .45rem; max-width: min(100%, 240px); max-height: 260px; border-radius: .4rem; }

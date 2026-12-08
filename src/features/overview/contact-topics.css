@@ -1,0 +1,23 @@
+.profile-module-chooser, .profile-topic-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.profile-module-chooser { margin: .8rem 0; }
+.profile-module-chooser [aria-pressed="true"] { background: #593c33; border-color: var(--accent); color: var(--text); }
+.profile-topic { display: grid; gap: .7rem; }
+.profile-topic p { margin: 0; }
+.profile-topic-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .6rem; }
+.profile-topic-metrics > div { display: grid; gap: .28rem; padding: .8rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--bg); }
+.profile-topic-metrics strong { font-size: 1.25rem; color: var(--text); }
+.profile-topic-metrics span, .profile-topic-examples small { color: var(--muted); font-size: .81rem; }
+.profile-topic-terms { display: flex; flex-wrap: wrap; gap: .42rem; }
+.profile-topic-terms > span { display: inline-flex; align-items: center; gap: .4rem; padding: .21rem .55rem; border: 1px solid var(--line); border-radius: .55rem; color: var(--muted); overflow-wrap: anywhere; }
+.profile-topic-terms b { color: var(--text); }
+.profile-topic-dictionary > summary { cursor: pointer; color: var(--accent-hover); }
+.profile-topic-dictionary > :not(summary) { margin-top: .6rem; }
+.profile-topic-feedback[role="alert"] { color: #f4b79d; }
+.profile-topic-examples { display: grid; border-top: 1px solid var(--line); padding-top: .5rem; }
+.profile-topic-examples h3 { margin: .12rem 0 .4rem; font-size: .95rem; }
+.profile-topic-examples button { display: flex; align-items: center; justify-content: space-between; text-align: left; gap: .6rem; min-width: 0; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: .5rem .35rem; }
+.profile-topic-examples button:hover { background: var(--surface); }
+.profile-topic-examples button > span { min-width: 0; display: grid; gap: .18rem; }
+.profile-topic-examples button > span > span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.profile-topic-examples svg { flex: none; color: var(--accent-hover); }
+@media (max-width: 650px) { .profile-topic-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } }
