@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite --configLoader native --host 127.0.0.1 --port 4173 --strictPort",
     "build": "tsc --noEmit && vite build --configLoader native",
-    "preview": "vite preview --configLoader native --host 127.0.0.1 --port 4173 --strictPort"
+    "preview": "vite preview --configLoader native --host 127.0.0.1 --port 4173 --strictPort",
+    "wechat:export": "node tools/wechat/run.mjs export",
+    "wechat:probe": "node tools/wechat/run.mjs probe",
+    "wechat:selftest": "node tools/wechat/run.mjs selftest"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
@@ -21,6 +24,6 @@
     "vite": "^6.3.0"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": "^22.13.0 || >=23.4.0"
   }
 }

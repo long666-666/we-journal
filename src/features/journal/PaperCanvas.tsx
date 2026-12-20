@@ -2,13 +2,13 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttribu
   type PointerEvent, type ReactNode } from 'react'
 import { MoveDiagonal, X } from 'lucide-react'
 import type { JournalTheme } from '../../domain/journalTheme'
-import type { PaperPlacement, PaperPlacements } from './draft'
+import type { JournalDraft, PaperPlacement, PaperPlacements } from './draft'
 
 export type PaperObject = {
   id: string
   label: string
   sectionId?: string
-  removal?: 'accent' | 'closing' | { entryId: string }
+  removal?: 'accent' | 'closing' | 'story-note' | { entryId: string }
 }
 
 export interface PaperEditing {
@@ -104,12 +104,14 @@ function themeProperties(theme: JournalTheme): CSSProperties {
   } as CSSProperties
 }
 
-export function PaperCanvas({ label, variant, placements, editor, theme, children }: {
+export function PaperCanvas({ label, variant, placements, editor, theme, children, paperStock, folio }: {
   label: string
   variant: 'cover' | 'story'
   placements?: PaperPlacements
   editor?: PaperEditing
   theme?: JournalTheme
+  paperStock?: JournalDraft['paperStock']
+  folio?: number
   children: (bind: Bind) => ReactNode
 }) {
   const page = useRef<HTMLElement>(null)
@@ -222,6 +224,7 @@ export function PaperCanvas({ label, variant, placements, editor, theme, childre
   return (
     <article className={`journal-paper journal-paper--${variant}${editor ? ' journal-paper--editing' : ''}`} ref={page} aria-label={label}
       data-theme={theme?.motif} data-heading-style={theme?.headingStyle} data-title-align={theme?.titleAlign}
+      data-stock={paperStock} data-folio={folio === undefined ? undefined : folio % 2 ? 'odd' : 'even'}
       data-date-style={theme?.dateStyle} style={theme ? themeProperties(theme) : undefined}
       onPointerDown={editor ? () => editor.select(null) : undefined}
       onPointerMove={editor ? move : undefined}

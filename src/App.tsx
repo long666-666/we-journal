@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioLines, BarChart3, BookOpen, ClipboardList, House, Network, RefreshCw, Search, Settings, Upload, X } from 'lucide-react';
-import { mergeArchive, parseArchive, readArchive, readMoectDirectory, saveArchive } from './domain/archive';
+import { mergeArchive, mergeStoredArchive, parseArchive, readArchive, readMoectDirectory } from './domain/archive';
 import { demoArchive } from './domain/fixture';
+import { buildCharacterContexts } from './domain/characterContext';
 import type { Archive } from './domain/types';
 import { analysisMessages, demoContactEvents, readContactAnalysis, requestContactAnalysis, saveContactAnalysis, type ContactAnalysis, type DateRange } from './domain/contactEvents';
 import Galaxy from './features/galaxy/Galaxy';
 import Journal from './features/journal/Journal';
 import { readJournalDraft } from './features/journal/draft';
-import { Annual, ArchiveSearch, Chat, ContactProfile, Dashboard, Library } from './features/overview/Overview';
+import { Annual, ArchiveSearch, Chat, ContactProfile, Dashboard } from './features/overview/Overview';
+import Library from './features/library/Library';
+import { getBooks } from './features/library/books';
 import SettingsPage from './features/settings/SettingsPage';
 
 type View = 'home' | 'galaxy' | 'annual' | 'library' | 'journal' | 'chat' | 'contact' | 'search' | 'settings';
@@ -52,7 +55,9 @@ function navigate(view: View, contactId?: string, messageId?: string) {
 }
 
 export default function App() {
-  const [storedArchive, setArchive] = useState(readArchive);
+  const [storedArchive, setArchive] = useState<Archive | null>();
+  const archivePending = storedArchive === undefined;
+  const characterContexts = useMemo(() => buildCharacterContexts(storedArchive ?? demoArchive), [storedArchive]);
   const [affinities, setAffinities] = useState(() => new Map<string, number | null>());
   const [analyses, setAnalyses] = useState(() => new Map<string, ContactAnalysis>());
   const [profileStatus, setProfileStatus] = useState(() => new Map<string, string>());
@@ -64,7 +69,6 @@ export default function App() {
       return value === undefined ? contact : { ...contact, affinity: value ?? undefined };
     }),
   } : demoArchive, [storedArchive, affinities]);
-  const currentArchive = useRef(storedArchive);
   const [route, setRoute] = useState(readRoute);
   const [selectedId, setSelectedId] = useState('ayuan');
   const [autoSync, setAutoSync] = useState(false);
@@ -86,7 +90,20 @@ export default function App() {
   const picker = (window as Window & { showOpenFilePicker?: FilePicker }).showOpenFilePicker;
   const origin = route.view === 'chat' ? returnFromChat.current.view : route.view;
   const activeView = origin === 'journal' ? 'library' : origin === 'contact' ? 'home' : origin;
+  const currentBook = useMemo(() => route.view === 'journal' ? getBooks(archive, !storedArchive)
+    .find(item => item.contact.id === route.contactId) : undefined, [archive, route, storedArchive]);
 
+  useEffect(() => {
+    let mounted = true;
+    void readArchive().then(saved => {
+      if (mounted) setArchive(saved);
+    }, error => {
+      if (!mounted) return;
+      setArchive(null);
+      setNotice(error instanceof Error ? error.message : '无法读取本地档案。');
+    });
+    return () => { mounted = false; };
+  }, []);
   useEffect(() => {
     const changed = () => setRoute(readRoute());
     window.addEventListener('hashchange', changed);
@@ -95,6 +112,8 @@ export default function App() {
   useEffect(() => {
     if (route.view === 'settings' && route.contactId === 'workflow-log') {
       document.getElementById('workflow-log')?.scrollIntoView({ block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }
   }, [route]);
   useEffect(() => {
@@ -114,16 +133,14 @@ export default function App() {
     else importDialog.current?.close();
   }, [importOpen]);
 
-  const commit = useCallback((next: Archive) => {
-    const added = next.messages.length - (currentArchive.current?.messages.length ?? 0);
-    saveArchive(next);
-    currentArchive.current = next;
-    setArchive(next);
+  const commit = useCallback(async (incoming: Archive) => {
+    const { archive: saved, added } = await mergeStoredArchive(incoming);
+    setArchive(saved);
     return added;
   }, []);
 
   const importFiles = useCallback(async (files: File[], fromMoectDirectory = false) => {
-    if (!files.length) return;
+    if (!files.length || archivePending) return;
     if (busy.current) {
       setNotice('档案正在更新，完成后可以重新选择导入文件。');
       return;
@@ -131,25 +148,27 @@ export default function App() {
     busy.current = true;
     setUpdating(true);
     try {
-      let next = currentArchive.current ?? emptyArchive;
+      let incoming = emptyArchive;
       if (fromMoectDirectory) {
-        next = mergeArchive(next, await readMoectDirectory(files));
+        incoming = await readMoectDirectory(files);
       } else {
-        for (const file of files) next = mergeArchive(next, parseArchive(await file.text(), file.name));
+        for (const file of files) incoming = mergeArchive(incoming, parseArchive(await file.text(), file.name));
       }
-      const added = commit(next);
+      const added = await commit(incoming);
       setImportOpen(false);
-      setNotice(added ? `已导入 ${added.toLocaleString('zh-CN')} 条消息。` : '这些消息已在本地档案中。');
+      const hasAvatars = fromMoectDirectory && incoming.contacts.some(person => person.avatar);
+      setNotice((added ? `已导入 ${added.toLocaleString('zh-CN')} 条消息。` : '这些消息已在本地档案中。') +
+        (hasAvatars ? '已同步好友头像。' : ''));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '导入失败，请检查文件格式。');
     } finally {
       busy.current = false;
       setUpdating(false);
     }
-  }, [commit]);
+  }, [archivePending, commit]);
 
   const refresh = useCallback(async (quiet = false) => {
-    if (busy.current) return;
+    if (archivePending || busy.current) return;
     const handles = sourceHandles.current;
     if (!handles.length) {
       if (!quiet) setNotice('请先连接一个本地聊天文件，再检查文件更新。');
@@ -158,18 +177,19 @@ export default function App() {
     busy.current = true;
     if (!quiet) setUpdating(true);
     try {
-      let next = currentArchive.current ?? emptyArchive;
+      let incoming = emptyArchive;
       const changes = new Map<FileHandle, string>();
       for (const handle of handles) {
         const file = await handle.getFile();
         const signature = `${file.lastModified}:${file.size}`;
         if (signature !== sourceVersions.current.get(handle)) {
-          next = mergeArchive(next, parseArchive(await file.text(), file.name));
+          incoming = mergeArchive(incoming, parseArchive(await file.text(), file.name));
           changes.set(handle, signature);
         }
       }
       if (sourceHandles.current !== handles) return;
-      const added = changes.size ? commit(next) : 0;
+      const added = changes.size ? await commit(incoming) : 0;
+      if (sourceHandles.current !== handles) return;
       for (const [handle, signature] of changes) sourceVersions.current.set(handle, signature);
       if (added || !quiet) setNotice(added ? `同步新增 ${added} 条消息。` : '本地档案已是最新。');
     } catch (error) {
@@ -180,7 +200,7 @@ export default function App() {
       busy.current = false;
       if (!quiet) setUpdating(false);
     }
-  }, [commit]);
+  }, [archivePending, commit]);
 
   useEffect(() => {
     if (!autoSync) return;
@@ -189,7 +209,7 @@ export default function App() {
   }, [autoSync, refresh]);
 
   async function connectFiles() {
-    if (!picker) return;
+    if (!picker || archivePending) return;
     if (busy.current) {
       setNotice('档案正在更新，完成后可以连接新的文件。');
       return;
@@ -275,14 +295,16 @@ export default function App() {
     }
   }
 
-  const title = navigation.find(item => item.view === route.view)?.name
-    ?? (route.view === 'settings' ? '设置' : contact?.name ?? '好友档案');
+  const title = route.view === 'home' ? '和朋友聊过的这些年'
+    : navigation.find(item => item.view === route.view)?.name
+      ?? (route.view === 'settings' ? '设置' : contact?.kind === 'group' ? '群聊档案' : '好友档案');
   const home = <Dashboard archive={archive} demo={!storedArchive} onOpenContact={(id) => navigate('contact', id)} onOpenJournal={(id) => navigate('journal', id)} />;
   let page = home;
-  if (route.view === 'galaxy') page = <Galaxy archive={archive} selectedId={selectedId} onSelect={setSelectedId} onOpenContact={(id) => navigate('contact', id)} onOpenJournal={(id) => navigate('journal', id)} />;
+  if (route.view === 'galaxy') page = <Galaxy archive={archive} demo={!storedArchive} selectedId={selectedId} onSelect={setSelectedId} onOpenContact={(id) => navigate('contact', id)} onOpenJournal={(id) => navigate('journal', id)} />;
   if (route.view === 'annual') page = <Annual archive={archive} onOpenContact={(id) => navigate('contact', id)} />;
   if (route.view === 'search') page = <ArchiveSearch archive={archive} onOpenChat={openChat} />;
-  if (route.view === 'library') page = <Library archive={archive} onOpenJournal={(id) => navigate('journal', id)} />;
+  if (route.view === 'library') page = <Library archive={archive} demo={!storedArchive}
+    onImport={() => setImportOpen(true)} onOpenJournal={(id) => navigate('journal', id)} />;
   if (route.view === 'contact' && contact) {
     const savedBook = readJournalDraft(contact.id, demoContact);
     const linkedEvents = savedBook?.sections.flatMap(section => section.eventIds ?? []) ?? (demoContact ? ['demo-qingdao'] : []);
@@ -302,6 +324,8 @@ export default function App() {
     />;
   }
   if (route.view === 'journal' && contact?.kind === 'private') page = <Journal
+    characterContext={characterContexts.get(contact.id) ?? ''}
+    shelfBook={currentBook}
     key={JSON.stringify([contact.id, route.messageId])} contact={contact} messages={contactMessages} demo={demoContact}
     analysis={analysis} analysisBusy={profileJobs.current.has(contact.id)} eventId={route.messageId}
     onAnalysis={result => rememberAnalysis(contact.id, result)} onOpenChat={openChat}
@@ -311,10 +335,11 @@ export default function App() {
     page = <section className="workspace"><h1>找不到这份档案</h1><a className="button" href="#home">返回首页</a></section>;
   }
   if (route.view === 'settings') page = <SettingsPage
+    openGenerationLimits={route.contactId === 'generation-limits'}
     sourceNames={sourceNames}
     autoSync={autoSync}
     canConnect={Boolean(picker)}
-    updating={updating}
+    updating={updating || archivePending}
     onImport={() => setImportOpen(true)}
     onConnect={() => void connectFiles()}
     onRefresh={() => void refresh()}
@@ -337,14 +362,18 @@ export default function App() {
     </aside>
     <main className={`app-main view-${route.view}`}>
       {!(route.view === 'journal' && contact?.kind === 'private' || route.view === 'chat' && contact) && <header className="app-topbar">
-        <div className="topbar-heading"><span className="topbar-title">{title}</span>{!storedArchive && route.view !== 'settings' && <span className="demo-label">演示档案</span>}</div>
+        <div className="topbar-heading">
+          <h1 className="topbar-title">{title}</h1>
+          {route.view === 'library' && !archivePending && <span className="library-count">{archive.contacts.filter(person => person.kind === 'private').length} 本</span>}
+          {storedArchive === null && route.view !== 'settings' && <span className="demo-label">演示档案</span>}
+        </div>
         {route.view !== 'settings' && <div className="topbar-actions">
-          <button className="button sync-button" type="button" role="switch" aria-checked={autoSync} onClick={toggleSync}>实时同步<span className="switch-track" aria-hidden="true" /></button>
-          <button type="button" className="button" disabled={updating} onClick={() => void refresh()}><RefreshCw size={17} aria-hidden="true" /><span>更新数据</span></button>
-          <button type="button" className="button accent-button" onClick={() => setImportOpen(true)}><Upload size={18} aria-hidden="true" /><span>导入聊天</span></button>
+          <button className="button sync-button" type="button" role="switch" aria-checked={autoSync} disabled={archivePending} onClick={toggleSync}>实时同步<span className="switch-track" aria-hidden="true" /></button>
+          <button type="button" className="button" disabled={updating || archivePending} onClick={() => void refresh()}><RefreshCw size={17} aria-hidden="true" /><span>更新数据</span></button>
+          <button type="button" className="button accent-button" disabled={archivePending} onClick={() => setImportOpen(true)}><Upload size={18} aria-hidden="true" /><span>导入聊天</span></button>
         </div>}
       </header>}
-      {page}
+      {archivePending && route.view !== 'settings' ? <section className="workspace" role="status">正在读取本地档案…</section> : page}
     </main>
     <dialog className="import-dialog panel" ref={importDialog} onClose={() => setImportOpen(false)}>
       <div className="dialog-title"><h2>导入聊天</h2><button type="button" className="icon-button" aria-label="关闭导入窗口" onClick={() => setImportOpen(false)}><X size={20} /></button></div>

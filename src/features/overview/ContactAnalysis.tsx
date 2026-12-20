@@ -219,7 +219,9 @@ export function ContactEvents({
         <button className="button accent-button" type="submit" disabled={Boolean(analysisBusy || !selectedCount)}>{analysisBusy ? '正在整理…' : '开始分析'}</button>
       </div>
     </form>}
-    {analysisNotice && <p className="profile-analysis-notice" role="status">{analysisNotice}</p>}
+    {analysisNotice && <p className="profile-analysis-notice" role="status">{analysisNotice}
+      {analysisNotice.includes('生成上限') && <> <a className="profile-text-action" href="#settings/generation-limits" target="_blank" rel="noopener">调整生成上限</a></>}
+    </p>}
     {!!events?.length && <div className="profile-event-grid">{events.map(event => {
       const sources = event.sourceIds.flatMap(id => byId.get(id) ?? []);
       return <article className="profile-event" key={event.id}>

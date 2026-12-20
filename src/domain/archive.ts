@@ -2,6 +2,10 @@ import type { Archive, Contact, Message } from './types'
 import { readMoectExports } from './moect'
 
 const storageKey = 'wejourney.archive.v1'
+const databaseName = 'wejourney.archive'
+const archiveStore = 'archives'
+const archiveKey = 'current'
+const emptyArchive: Archive = { contacts: [], messages: [] }
 type Row = Record<string, unknown>
 
 function object(value: unknown): value is Row {
@@ -63,8 +67,11 @@ function parseContact(value: unknown): Contact {
   }
   for (const field of ['avatar', 'portrait'] as const) {
     const image = label(value[field])
-    // Preserve packaged art in a saved archive. Imports never trigger third-party image requests.
+    // Preserve packaged art and local Moect avatars on archive round trips.
+    // Imported paths and remote URLs must never trigger third-party requests.
     if (/^\/art\/[a-z0-9_-]+\.(?:webp|png|jpe?g)$/i.test(image)) contact[field] = image
+    if (field === 'avatar' && image.length <= 1_400_000 &&
+      /^data:image\/(?:png|jpeg|webp|gif);base64,[a-zA-Z0-9+/]+={0,2}$/.test(image)) contact.avatar = image
   }
   return contact
 }
@@ -181,7 +188,7 @@ export function mergeArchive(base: Archive, incoming: Archive): Archive {
   return { contacts: [...contacts.values()], messages: [...messages.values()].sort((a, b) => a.at.localeCompare(b.at)) }
 }
 
-export function readArchive(): Archive | null {
+function readLegacyArchive(): Archive | null {
   try {
     const stored = globalThis.localStorage?.getItem(storageKey)
     if (stored) return parseArchive(stored, 'archive.json')
@@ -191,10 +198,55 @@ export function readArchive(): Archive | null {
   return null
 }
 
-export function saveArchive(archive: Archive): void {
+function openArchiveDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (!globalThis.indexedDB) {
+      reject(Error('当前浏览器未启用本地档案存储。'))
+      return
+    }
+    const request = globalThis.indexedDB.open(databaseName, 1)
+    request.onupgradeneeded = () => request.result.createObjectStore(archiveStore)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(Error('无法打开本地档案，请检查浏览器的存储权限。'))
+  })
+}
+
+function loadOrMergeArchive(incoming: Archive): Promise<{ archive: Archive; added: number }>
+function loadOrMergeArchive(): Promise<{ archive: Archive | null; added: number }>
+async function loadOrMergeArchive(incoming?: Archive): Promise<{ archive: Archive | null; added: number }> {
+  const database = await openArchiveDatabase()
   try {
-    globalThis.localStorage.setItem(storageKey, JSON.stringify(archive))
-  } catch {
-    throw Error('无法保存到本机浏览器，可能是存储空间不足或未允许本地存储。')
+    return await new Promise((resolve, reject) => {
+      // Import and first-run migration share the lock across tabs.
+      const transaction = database.transaction(archiveStore, 'readwrite')
+      const store = transaction.objectStore(archiveStore)
+      const request = store.get(archiveKey)
+      let result: { archive: Archive | null; added: number }
+      let failure: unknown
+      request.onsuccess = () => {
+        try {
+          const saved = request.result as Archive | undefined
+          const base = saved ?? readLegacyArchive()
+          const archive = incoming ? mergeArchive(base ?? emptyArchive, incoming) : base
+          if (archive && (incoming || !saved)) store.put(archive, archiveKey)
+          result = { archive, added: (archive?.messages.length ?? 0) - (base?.messages.length ?? 0) }
+        } catch (error) {
+          failure = error
+          transaction.abort()
+        }
+      }
+      transaction.oncomplete = () => resolve(result)
+      transaction.onabort = () => reject(failure ?? Error('无法保存本地档案，请检查浏览器的存储空间和权限。'))
+    })
+  } finally {
+    database.close()
   }
+}
+
+export async function readArchive(): Promise<Archive | null> {
+  return (await loadOrMergeArchive()).archive
+}
+
+export function mergeStoredArchive(incoming: Archive): Promise<{ archive: Archive; added: number }> {
+  return loadOrMergeArchive(incoming)
 }

@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react';
+import { journalJobLabel, listJournalJobs, readJournalJobOptions, type JournalJob } from '../../domain/journalJobs';
+import { listStoryVisualJobs, readStoryVisualJob, readVisualChapter, visualJobStateLabel, visualStepLabels,
+  type StoryVisualJob } from '../../domain/storyVisualJobs';
+import { isImageResponse } from '../../domain/journalTheme';
 import {
   readWorkflows, subscribeWorkflows, workflowSteps,
   type WorkflowLog, type WorkflowStepLog, type WorkflowStepStatus,
@@ -18,6 +22,16 @@ const statuses: Record<WorkflowStepStatus, string> = {
   done: '完成',
   failed: '失败',
   skipped: '跳过',
+};
+
+const jobStatuses: Record<JournalJob['status'], WorkflowStepStatus> = {
+  uploading: 'running',
+  queued: 'pending',
+  running: 'running',
+  completed: 'done',
+  partial: 'failed',
+  failed: 'failed',
+  cancelled: 'skipped',
 };
 
 const dateTime = new Intl.DateTimeFormat('zh-CN', {
@@ -45,19 +59,152 @@ function elapsed(step: WorkflowStepLog) {
   return seconds < 10 ? seconds.toFixed(1) + ' 秒' : Math.round(seconds) + ' 秒';
 }
 
+function workflowWithJob(job: JournalJob, run?: WorkflowLog): WorkflowLog {
+  const status = jobStatuses[job.status];
+  const previous = run?.steps.analysis;
+  const updated = Date.parse(job.updatedAt ?? '');
+  const analysis: WorkflowStepLog = {
+    status,
+    summary: status === 'done' && previous?.status === 'done' ? previous.summary : journalJobLabel(job),
+    details: job.error ?? undefined,
+    startedAt: previous?.startedAt,
+    finishedAt: Number.isFinite(updated) && ['done', 'failed', 'skipped'].includes(status) ? updated : undefined,
+  };
+  if (run) {
+    const steps = { ...run.steps, analysis };
+    if (job.status === 'cancelled') {
+      for (const step of workflowSteps.slice(1)) {
+        if (steps[step].status === 'pending') steps[step] = { status: 'skipped', summary: '文字任务已取消。' };
+      }
+    } else if (job.status === 'completed' && steps.prompt.status === 'pending') {
+      steps.prompt = { status: 'pending', summary: '应用文字初稿后开始生成版式。' };
+    }
+    return { ...run, steps };
+  }
+  const visual: WorkflowStepLog = { status: 'skipped' };
+  const created = Date.parse(job.createdAt ?? '');
+  return {
+    id: job.id, contactId: job.contact.id, range: job.range, bookTitle: job.contact.name + ' · 回忆册',
+    createdAt: Number.isFinite(created) ? created : 0,
+    steps: { analysis, prompt: visual, image: visual, layout: visual },
+  };
+}
+
+function combineWorkflows(localRuns: WorkflowLog[], jobs: JournalJob[]) {
+  const byId = new Map(localRuns.map(run => [run.id, run]));
+  const byJob = new Map(localRuns.filter(run => run.jobId).map(run => [run.jobId, run]));
+  const runs = jobs.map(job => {
+    const linked = byJob.get(job.id) ?? byId.get(readJournalJobOptions(job.id)?.workflow ?? '');
+    if (linked) byId.delete(linked.id);
+    return workflowWithJob(job, linked);
+  });
+  return [...runs, ...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+function VisualJobLog({ job }: { job: StoryVisualJob }) {
+  const [details, setDetails] = useState<StoryVisualJob>();
+  const [reference, setReference] = useState<{ sectionId: string; image: string }>();
+  const [error, setError] = useState('');
+  const jobStatus: WorkflowStepStatus = job.status === 'queued' ? 'pending' : job.status === 'running' ? 'running' :
+    job.status === 'completed' ? 'done' : job.status === 'cancelled' ? 'skipped' : 'failed';
+  const updated = details?.updatedAt === job.updatedAt;
+  const prompts = new Map(details?.sections.map(section => [section.id, section.prompt]));
+  async function loadDetails() {
+    setError('');
+    try {
+      setDetails(await readStoryVisualJob(job.id, AbortSignal.timeout(20_000)));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '暂时无法读取配图详情。');
+    }
+  }
+  async function loadReference(sectionId: string) {
+    setError('');
+    try {
+      const result = await readVisualChapter(job.id, sectionId, AbortSignal.timeout(20_000));
+      if (!isImageResponse(result.image)) throw new Error('参考图无法显示。');
+      setReference({ sectionId, image: result.image });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '暂时无法读取参考图。');
+    }
+  }
+  return <details className="workflow-logs__run">
+    <summary>
+      <span className="workflow-logs__run-title">
+        <strong>{job.bookTitle || '回忆册'} · {job.completed} 章有图 / {job.total} 章
+          {!!job.skipped && ' · ' + job.skipped + ' 章纯文字'}</strong>
+        <time dateTime={job.createdAt}>{dateTime.format(new Date(job.createdAt))}</time>
+      </span>
+      <span className="workflow-logs__state" data-state={jobStatus}>{visualJobStateLabel[job.status]}</span>
+    </summary>
+    {!updated && job.sections.some(section => section.hasPrompt) &&
+      <button className="button workflow-logs__action" type="button" onClick={() => void loadDetails()}>读取实际提示词</button>}
+    {error && <p className="workflow-logs__range" role="alert">{error}</p>}
+    <ol className="workflow-logs__steps">
+      {job.sections.map(section => <li key={section.id} data-state={section.status}>
+        <div className="workflow-logs__step-title">
+          <strong>{section.title}</strong>
+          <small>{section.status === 'completed' ? '插画已就绪' : section.status === 'skipped' ? '保留纯文字' : section.status === 'queued' ? '排队' :
+            section.status === 'cancelled' ? '已停止' : (section.step ? visualStepLabels[section.step] : '配图') + (section.status === 'failed' ? '失败' : '')}</small>
+        </div>
+        {section.summary && <p>{section.summary}</p>}
+        {section.error && <p>{section.error}</p>}
+        {prompts.get(section.id) && <details className="workflow-logs__details"><summary>查看实际提示词</summary>
+          <pre>{prompts.get(section.id)}</pre>
+        </details>}
+        {section.status === 'completed' && (reference?.sectionId === section.id ?
+          <div className="workflow-logs__details"><img src={reference.image} alt="生成的参考图" /></div> :
+          <button type="button" className="button" onClick={() => void loadReference(section.id)}>查看生成参考图</button>)}
+      </li>)}
+    </ol>
+  </details>;
+}
+
 export default function WorkflowLogs() {
-  const [runs, setRuns] = useState(readWorkflows);
-  useEffect(() => subscribeWorkflows(setRuns), []);
+  const [localRuns, setLocalRuns] = useState(readWorkflows);
+  const [jobs, setJobs] = useState<JournalJob[]>([]);
+  const [visualJobs, setVisualJobs] = useState<StoryVisualJob[]>([]);
+  const [connection, setConnection] = useState<'loading' | 'ready' | 'retry'>('loading');
+  useEffect(() => subscribeWorkflows(setLocalRuns), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const [text, visual] = await Promise.allSettled([
+          listJournalJobs(undefined, controller.signal), listStoryVisualJobs(undefined, controller.signal),
+        ]);
+        controller.signal.throwIfAborted();
+        if (visual.status === 'fulfilled' && Array.isArray(visual.value.jobs)) setVisualJobs(visual.value.jobs);
+        if (text.status === 'rejected' || !Array.isArray(text.value.jobs)) throw new Error('Invalid journal job list');
+        setJobs(text.value.jobs);
+        setConnection('ready');
+      } catch {
+        if (!controller.signal.aborted) setConnection('retry');
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(() => void refresh(), 2200);
+      }
+    }
+    void refresh();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, []);
+
+  const runs = combineWorkflows(localRuns, jobs);
 
   return <section id="workflow-log" className="panel preferences-card workflow-logs" aria-labelledby="workflow-log-heading">
     <header className="preferences-card-header">
       <div>
         <h2 id="workflow-log-heading">后台日志</h2>
-        <p>查看回忆册工作流每一步的结果与用时。日志保存在当前浏览器。</p>
+        <p>自动更新回忆册的写稿和配图进度。</p>
       </div>
       {!!runs.length && <span className="preferences-state">{runs.length} 次运行</span>}
     </header>
-    {!runs.length && <p className="workflow-logs__empty">运行一次回忆册视觉工作流后，这里会显示过程记录。</p>}
+    {connection === 'retry' && <p className="workflow-logs__empty" role="status">暂时无法读取本地任务进度，正在自动重连。</p>}
+    {!!visualJobs.length && <div className="workflow-logs__runs" aria-label="后台配图任务">
+      <h3>后台配图任务</h3>
+      {visualJobs.map(job => <VisualJobLog key={job.id} job={job} />)}
+    </div>}
+    {!runs.length && !visualJobs.length && connection !== 'retry' && <p className="workflow-logs__empty">{connection === 'loading' ?
+      '正在读取本地任务进度…' : '生成回忆册后，这里会显示过程记录。'}</p>}
     <div className="workflow-logs__runs">
       {runs.map((run, index) => {
         const status = overallStatus(run);

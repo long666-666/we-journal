@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, MessageCircle, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, ChevronRight, MessageCircle, MessagesSquare, Search, UsersRound } from 'lucide-react';
 import { formatDay } from '../../domain/archive';
 import type { ContactEvent } from '../../domain/contactEvents';
 import { contactMetrics } from '../../domain/contactMetrics';
 import type { Archive, Contact, Message } from '../../domain/types';
+import { getBooks } from '../library/books';
+import { BookCover } from '../library/BookCover';
 import { Affinity, ChatRhythm, ContactEvents } from './ContactAnalysis';
 import './overview.css';
 
@@ -70,8 +72,12 @@ function Chart({ data }: { data: { label: string; value: number; key: string }[]
   </div>;
 }
 
-function Cover({ title }: { title: string }) {
-  return <span className="cover-image"><span>{title}</span></span>;
+function Totals({ contacts, messages, days }: { contacts: number; messages: number; days: number }) {
+  return <div className="overview-totals">
+    <span><UsersRound aria-hidden="true" /><strong>{num.format(contacts)}</strong> 位联系人</span>
+    <span><MessagesSquare aria-hidden="true" /><strong>{num.format(messages)}</strong> 条消息</span>
+    <span><CalendarDays aria-hidden="true" /><strong>{num.format(days)}</strong> 天有交流</span>
+  </div>;
 }
 
 export function Dashboard({ archive, demo, onOpenContact, onOpenJournal }: { archive: Archive; demo: boolean; onOpenContact: (id: string) => void; onOpenJournal: (id: string) => void }) {
@@ -81,34 +87,30 @@ export function Dashboard({ archive, demo, onOpenContact, onOpenJournal }: { arc
   const [sort, setSort] = useState('count');
   const counts = useMemo(() => groupByContact(archive.messages), [archive.messages]);
   const chart = useMemo(() => monthly(archive.messages, months), [archive.messages, months]);
-  const book = demo ? archive.contacts.find(item => item.id === 'ayuan') : archive.contacts
-    .filter(item => item.kind === 'private')
-    .sort((a, b) => (counts.get(b.id)?.last ?? '').localeCompare(counts.get(a.id)?.last ?? ''))[0];
-  const days = new Set(archive.messages.map(message => formatDay(message.at))).size;
+  const book = useMemo(() => getBooks(archive, demo).sort((a, b) =>
+    b.readAt - a.readAt || Number(!!b.chapters) - Number(!!a.chapters) || b.updated - a.updated)[0], [archive, demo]);
+  const days = useMemo(() => new Set(archive.messages.map(message => formatDay(message.at))).size, [archive.messages]);
   const contacts = archive.contacts.filter(item => item.kind === kind && item.name.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => sort === 'recent' ? (counts.get(b.id)?.last ?? '').localeCompare(counts.get(a.id)?.last ?? '') : (counts.get(b.id)?.count ?? 0) - (counts.get(a.id)?.count ?? 0));
   return <div className="workspace dashboard">
-    <section className="overview-heading">
-      <div><h1>和朋友聊过的这些年</h1><div className="overview-totals">
-        <span><strong>{num.format(archive.contacts.length)}</strong> 位联系人</span>
-        <span><strong>{num.format(archive.messages.length)}</strong> 条消息</span>
-        <span><strong>{num.format(days)}</strong> 天有交流</span>
-      </div></div>
-      <select aria-label="聊天趋势时间范围" value={months} onChange={event => setMonths(Number(event.target.value))}>
-        <option value={12}>近 12 个月</option><option value={6}>近 6 个月</option><option value={3}>近 3 个月</option>
-      </select>
-    </section>
+    <div className="overview-heading"><Totals contacts={archive.contacts.length} messages={archive.messages.length} days={days} /></div>
     <section className="overview-split">
       <article className="panel trend-panel">
-        <div className="section-heading"><h2>聊天趋势</h2><span>按月统计</span></div>
+        <div className="section-heading"><h2>聊天趋势</h2>
+          <select aria-label="聊天趋势时间范围" value={months} onChange={event => setMonths(Number(event.target.value))}>
+            <option value={12}>近 12 个月</option><option value={6}>近 6 个月</option><option value={3}>近 3 个月</option>
+          </select>
+        </div>
         <Chart data={chart} />
       </article>
       <article className="panel recent-book">
-        <h2>{demo ? '最近的回忆册' : '回忆册'}</h2>
+        <div className="section-heading"><h2>回忆册</h2><a href="#library">全部书册<ChevronRight size={16} aria-hidden="true" /></a></div>
         {book ? <div className="book-summary">
-          <Cover title={`我和${book.name}的回忆册`} />
-          <div><h3>我和{book.name}的回忆册</h3><p>{demo ? '那份去年的攻略' : '打开本地书稿'}</p>
-            <button type="button" className="button accent-button" onClick={() => onOpenJournal(book.id)}>{demo ? '继续翻阅' : '翻开回忆册'}</button></div>
+          <BookCover title={book.title} artwork={book.artwork} style={book.style} />
+          <div><h3>{book.title}</h3><p>与{book.contact.name} · {book.chapter ? `第 ${book.chapter} 章` : book.chapters ? `共 ${book.chapters} 章` : '聊天摘录'}</p>
+            <button type="button" className="button accent-button" onClick={() => onOpenJournal(book.contact.id)}>
+              {book.readAt ? '继续阅读' : '翻开回忆册'}<ArrowRight size={16} aria-hidden="true" />
+            </button></div>
         </div> : <p className="empty-state">导入一段聊天后，可以创建回忆册。</p>}
       </article>
     </section>
@@ -132,15 +134,6 @@ export function Dashboard({ archive, demo, onOpenContact, onOpenJournal }: { arc
       </div> : <p className="empty-state">没有符合条件的联系人。</p>}
     </section>
   </div>;
-}
-
-export function Library({ archive, onOpenJournal }: { archive: Archive; onOpenJournal: (id: string) => void }) {
-  const contacts = archive.contacts.filter(contact => contact.kind === 'private');
-  return <section className="workspace"><h1>回忆册</h1>
-    {contacts.length ? <div className="library-grid">{contacts.map(contact => <button key={contact.id} type="button" className="panel library-book" onClick={() => onOpenJournal(contact.id)}>
-      <Cover title={`我和${contact.name}的回忆册`} /><span>我和{contact.name}的回忆册</span>
-    </button>)}</div> : <p className="empty-state">导入一段私聊，开始整理回忆。</p>}
-  </section>;
 }
 
 interface ContactProfileProps {
@@ -185,7 +178,7 @@ export function ContactProfile({
   for (const date = new Date(start); date <= end; date.setDate(date.getDate() + 1)) calendar.push(dayOf(date));
   const chosen = byDay.get(visibleDay) ?? [];
   return <section className="workspace profile-page" key={contact.id}>
-    <div className="profile-intro"><Avatar contact={contact} size={68} /><div><h1>我和{contact.name}</h1><p>{num.format(messages.length)} 条消息 · {byDay.size} 天有交流</p></div>
+    <div className="profile-intro"><Avatar contact={contact} size={68} /><div><h2>{contact.name}</h2><p>{num.format(messages.length)} 条消息 · {byDay.size} 天有交流</p></div>
       {onOpenJournal && <button className="button accent-button" type="button" onClick={onOpenJournal}><BookOpen size={17} />翻开回忆册</button>}
     </div>
     {contact.kind === 'private' && <>
@@ -256,8 +249,8 @@ export function ArchiveSearch({ archive, onOpenChat }: { archive: Archive; onOpe
   const term = query.trim().toLowerCase();
   const matches = useMemo(() => term ? archive.messages.filter(message => message.text.toLowerCase().includes(term)).sort(newestFirst) : [], [archive.messages, term]);
   const contacts = new Map(archive.contacts.map(contact => [contact.id, contact]));
-  return <section className="workspace"><h1>搜索聊天</h1>
-    <label className="search-input search-wide"><Search size={19} /><input placeholder="输入关键词" aria-label="搜索聊天关键词" value={query} onChange={event => setQuery(event.target.value)} /></label>
+  return <section className="workspace archive-search">
+    <label className="search-input search-wide"><Search size={19} /><input placeholder="输入关键词，搜索聊天记录" aria-label="搜索聊天关键词" value={query} onChange={event => setQuery(event.target.value)} /></label>
     {term && <section className="panel search-results"><h2>{matches.length} 条结果</h2>
       {matches.slice(0, 80).map(message => <button type="button" key={message.id} onClick={() => onOpenChat(message.contactId, message.id)}>
         <span><small>{contacts.get(message.contactId)?.name} · {formatDay(message.at)} {timeOf(message.at)}</small><span>{message.text}</span></span><ChevronRight size={18} />
@@ -280,8 +273,8 @@ export function Annual({ archive, onOpenContact }: { archive: Archive; onOpenCon
   const days = new Set(messages.map(message => formatDay(message.at))).size;
   const ranked = archive.contacts.filter(contact => counts.has(contact.id)).sort((a, b) => (counts.get(b.id)?.count ?? 0) - (counts.get(a.id)?.count ?? 0)).slice(0, 5);
   return <section className="workspace annual-page"><div className="overview-heading">
-    <div><h1>{year} 年度报告</h1><div className="overview-totals"><span><strong>{counts.size}</strong> 位联系人</span><span><strong>{num.format(messages.length)}</strong> 条消息</span><span><strong>{days}</strong> 天有交流</span></div></div>
-    <select aria-label="报告年份" value={year} onChange={event => setChoice(event.target.value)}>{(years.length ? years : [year]).map(value => <option key={value} value={value}>{value}</option>)}</select>
+    <Totals contacts={counts.size} messages={messages.length} days={days} />
+    <select aria-label="报告年份" value={year} onChange={event => setChoice(event.target.value)}>{(years.length ? years : [year]).map(value => <option key={value} value={value}>{value} 年</option>)}</select>
   </div><div className="overview-split">
     <div className="panel trend-panel"><h2>每月聊天数</h2><Chart data={data} /></div>
     <div className="panel annual-people"><h2>今年常聊的人</h2>{ranked.map(contact => <button type="button" key={contact.id} onClick={() => onOpenContact(contact.id)}><Avatar contact={contact} size={32} /><span>{contact.name}</span><small>{num.format(counts.get(contact.id)?.count ?? 0)} 条</small><MessageCircle size={15} /></button>)}</div>

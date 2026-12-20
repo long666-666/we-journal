@@ -7,6 +7,57 @@ type Chunk = { file: string; count: number }
 type Manifest = Conversation & { count: number; chunks: Chunk[] }
 
 const chunkName = /^c\d+\.js$/i
+const avatarPath = /^avatars\/[^/\\:?#]+\.(?:jpe?g|png|webp|gif)$/i
+
+// Keep only a small, self-contained raster with each contact. Never follow the
+// avatar_url field or open a path supplied by the export outside its own folder.
+async function readAvatar(file: File): Promise<string | undefined> {
+  if (!file.size) return
+  const header = String.fromCharCode(...new Uint8Array(await file.slice(0, 12).arrayBuffer()))
+  const type = header.startsWith('\xff\xd8\xff') ? 'jpeg'
+    : header.startsWith('\x89PNG\r\n\x1a\n') ? 'png'
+    : /^RIFF[\s\S]{4}WEBP/.test(header) ? 'webp'
+    : /^GIF8[79]a/.test(header) ? 'gif' : undefined
+  if (!type) return
+  // A truncated download must not overwrite a previously imported, working avatar.
+  const large = file.size > 1024 * 1024
+  if (typeof createImageBitmap === 'function') {
+    const image = await createImageBitmap(file)
+    try {
+      if (large) {
+        const canvas = document.createElement('canvas')
+        const ratio = Math.min(1, 256 / Math.max(image.width, image.height))
+        canvas.width = Math.max(1, Math.round(image.width * ratio))
+        canvas.height = Math.max(1, Math.round(image.height * ratio))
+        const context = canvas.getContext('2d')
+        if (!context) return
+        context.drawImage(image, 0, 0, canvas.width, canvas.height)
+        return canvas.toDataURL('image/webp', .9)
+      }
+    } finally { image.close() }
+  } else if (large) return
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let data = ''
+  for (let i = 0; i < bytes.length; i += 8192) data += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  return 'data:image/' + type + ';base64,' + btoa(data)
+}
+
+async function friendAvatar(rows: unknown[], session: string, files: Map<string, File>) {
+  const attempted = new Set<File>()
+  // Newer messages can reference a more recent avatar. Forwarded records often
+  // bring several unrelated avatars into the same avatars/ folder.
+  for (let index = rows.length - 1; index >= 0; index--) {
+    const row = record(rows[index])
+    if (!row || (row.is_sender !== false && row.is_sender !== 0) || label(row.sender_wxid) !== session) continue
+    const path = label(row.avatar).replace(/\\/g, '/').replace(/^\.\//, '')
+    if (!avatarPath.test(path)) continue
+    const file = files.get(path.toLowerCase())
+    if (!file || attempted.has(file)) continue
+    attempted.add(file)
+    const avatar = await readAvatar(file).catch(() => undefined)
+    if (avatar) return avatar
+  }
+}
 
 function record(value: unknown): Row | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Row : undefined
@@ -156,9 +207,13 @@ export async function readMoectExports(files: File[], hash: IdHash): Promise<Arc
   for (const file of files) {
     const path = (file.webkitRelativePath || file.name).replace(/\\/g, '/')
     const slash = path.lastIndexOf('/')
-    const directory = path.slice(0, slash < 0 ? 0 : slash)
-    const name = path.slice(slash + 1).toLowerCase()
-    if (name !== 'index.html' && !chunkName.test(name)) continue
+    let directory = path.slice(0, slash < 0 ? 0 : slash)
+    let name = path.slice(slash + 1).toLowerCase()
+    if (name !== 'index.html' && !chunkName.test(name)) {
+      if (!/(?:^|\/)avatars$/i.test(directory) || !avatarPath.test('avatars/' + name)) continue
+      directory = directory.replace(/(?:^|\/)avatars$/i, '')
+      name = 'avatars/' + name
+    }
     const related = directories.get(directory) ?? new Map<string, File>()
     if (related.has(name)) throw Error('所选 Moect 导出中包含重名文件。')
     related.set(name, file)
@@ -177,7 +232,15 @@ export async function readMoectExports(files: File[], hash: IdHash): Promise<Arc
       if (!file) throw Error(`所选 Moect 导出缺少分片 ${chunk.file}。`)
       for (const message of parseChunk(await file.text(), chunk)) rows.push(message)
     }
-    if (rows.length) archives.push(normalize(rows, manifest, hash))
+    if (rows.length) {
+      const archive = normalize(rows, manifest, hash)
+      const contact = archive.contacts[0]
+      if (contact.kind === 'private') {
+        const avatar = await friendAvatar(rows, manifest.session, files)
+        if (avatar) contact.avatar = avatar
+      }
+      archives.push(archive)
+    }
   }
   if (!archives.length) {
     throw Error('没有找到 Moect 聊天记录。请选择包含 index.html 和 c000001.js 分片的导出文件夹。')

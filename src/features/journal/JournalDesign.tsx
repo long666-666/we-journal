@@ -26,7 +26,11 @@ async function imageCanvas(source: string | Blob, limit: number) {
   }
 }
 
-async function prepareImage(source: string | Blob) {
+export async function prepareImage(source: string | Blob) {
+  if (typeof source !== 'string' &&
+    (!['image/png', 'image/jpeg', 'image/webp'].includes(source.type) || source.size > maxFileSize)) {
+    throw new Error('请选择 12 MB 以内的 PNG、JPEG 或 WebP 图片。')
+  }
   const { canvas } = await imageCanvas(source, 960)
   const data = canvas.toDataURL('image/webp', .8)
   if (!isJournalArtwork(data)) throw new Error('图片过大或无法保存，请换一张 PNG、JPEG 或 WebP。')
@@ -118,9 +122,6 @@ export default function JournalDesign({ theme, artwork, onChange }: Design & { o
   function upload(file?: File) {
     if (!file) return
     void run('file', async signal => {
-      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > maxFileSize) {
-        throw new Error('请选择 12 MB 以内的 PNG、JPEG 或 WebP 图片。')
-      }
       const image = await prepareImage(file)
       if (!signal.aborted) setReference(image)
     })
@@ -139,7 +140,7 @@ export default function JournalDesign({ theme, artwork, onChange }: Design & { o
       </select></label>
       <div className="journal-design__actions">
         <button type="button" onClick={() => onChange({ theme: sampleJournalTheme })}>试用林间手账</button>
-        {theme && <button type="button" onClick={() => onChange({ theme: undefined })}>恢复邮政版式</button>}
+        {theme && <button type="button" onClick={() => onChange({ theme: undefined })}>恢复默认纸色</button>}
       </div>
     </div>
     <div className="journal-design__section">
@@ -195,10 +196,17 @@ export default function JournalDesign({ theme, artwork, onChange }: Design & { o
       }}>保存为模板</button>
     </div>}
     <div className="journal-design__section">
-      <label>插画提示词<textarea value={prompt} onChange={event => setPrompt(event.target.value)} rows={3} maxLength={1800} /></label>
+      <label>封面物件<textarea value={prompt} onChange={event => setPrompt(event.target.value)} rows={3} maxLength={1800}
+        placeholder="例如：一张折过的赭红色车票，薄纸，斜着放，票面留白" /></label>
       <div className="journal-design__actions">
         <button type="button" disabled={!prompt.trim() || busy !== null} onClick={() => void run('generate', async signal => {
-          const result = await designRequest('/api/images/generate', { prompt: prompt.trim() }, signal)
+          const plan = await designRequest('/api/images/story-prompt', {
+            title: '封面物件', purpose: 'journal-cover', paragraphs: [prompt.trim().slice(0, 900)], force: true,
+          }, signal)
+          if (!plan || typeof plan !== 'object' || !('prompt' in plan) || typeof plan.prompt !== 'string') {
+            throw new Error('请描述一件具体物品，例如一张车票、一本笔记或一枚钥匙。')
+          }
+          const result = await designRequest('/api/images/generate', { prompt: plan.prompt, purpose: 'journal-cover' }, signal)
           const raw = result && typeof result === 'object' && 'image' in result ? result.image : null
           if (!isImageResponse(raw)) {
             throw new Error('模型没有返回可用的插画。')

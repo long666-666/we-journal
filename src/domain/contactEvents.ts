@@ -17,6 +17,7 @@ export type ContactAnalysis = {
   range: DateRange
   fingerprint: string
   events: ContactEvent[]
+  eventLimit?: number
 }
 
 const categories: ReadonlySet<unknown> = new Set(['plan', 'deep_talk', 'favor', 'ordinary'])
@@ -35,7 +36,7 @@ function isEvent(value: unknown): value is ContactEvent {
     value.sourceIds.every(id => typeof id === 'string' && !!id)
 }
 
-const storageKey = (contactId: string) => 'wejourney.contact-events.v1.' + contactId
+const storageKey = (contactId: string) => 'wejourney.contact-events.v2.' + contactId
 
 export function readContactAnalysis(contactId: string): ContactAnalysis | undefined {
   try {
@@ -46,7 +47,9 @@ export function readContactAnalysis(contactId: string): ContactAnalysis | undefi
       typeof value.range.start !== 'string' || !dayPattern.test(value.range.start) ||
       typeof value.range.end !== 'string' || !dayPattern.test(value.range.end) ||
       !Array.isArray(value.events) || !value.events.every(isEvent)) return undefined
-    return { range: { start: value.range.start, end: value.range.end }, fingerprint: value.fingerprint, events: value.events }
+    return { range: { start: value.range.start, end: value.range.end }, fingerprint: value.fingerprint, events: value.events,
+      ...(typeof value.eventLimit === 'number' && Number.isSafeInteger(value.eventLimit) && value.eventLimit > 0
+        ? { eventLimit: value.eventLimit } : {}) }
   } catch {
     return undefined
   }
@@ -68,7 +71,7 @@ export function analysisMessages(messages: Message[], range: DateRange) {
   })
 }
 
-function fingerprint(messages: Message[]) {
+export function analysisFingerprint(messages: Message[]) {
   // Archive merging preserves each ID's payload. Order-independent hashing of the
   // selected IDs also detects messages imported later within a previously analyzed range.
   let hash = 2166136261
@@ -83,9 +86,18 @@ export function reuseContactAnalysis(
   cached: ContactAnalysis | undefined,
   messages: Message[],
   range: DateRange,
+  eventLimit?: number,
 ) {
   return cached?.range.start === range.start && cached.range.end === range.end &&
-    cached.fingerprint === fingerprint(messages) ? cached : undefined
+    (eventLimit === undefined || cached.eventLimit === eventLimit) &&
+    cached.fingerprint === analysisFingerprint(messages) ? cached : undefined
+}
+
+export async function readGenerationEventLimit(signal: AbortSignal) {
+  const response = await fetch('/api/settings/generation', { signal, cache: 'no-store' })
+  const value: unknown = await response.json().catch(() => null)
+  const limit = object(value) && object(value.limits) ? value.limits.maxEvents : undefined
+  return response.ok && typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0 ? limit : undefined
 }
 
 export class AnalysisError extends Error {
@@ -96,6 +108,21 @@ export class AnalysisError extends Error {
 
 export function messagePayload(messages: Message[]) {
   return messages.map(({ id, at, sender, text }) => ({ id, at, sender, text }))
+}
+
+export function journalEvidence(messages: Message[], cited: ReadonlySet<string>) {
+  const ordered = [...messages].sort((a, b) => a.at.localeCompare(b.at))
+  const included = new Set<Message>()
+  for (const [index, message] of ordered.entries()) {
+    if (!cited.has(message.id)) continue
+    included.add(message)
+    for (const neighbor of ordered.slice(Math.max(0, index - 2), index + 3)) {
+      if (Math.abs(Date.parse(neighbor.at) - Date.parse(message.at)) <= 30 * 60_000) included.add(neighbor)
+    }
+  }
+  return messagePayload(ordered.filter(message => included.has(message)).map(message => cited.has(message.id) ? message : {
+    ...message, text: Array.from(message.text).slice(0, 300).join(''),
+  }))
 }
 
 export async function requestContactAnalysis(
@@ -117,14 +144,16 @@ export async function requestContactAnalysis(
   }
   if (!response.ok) {
     const detail = object(result) && typeof result.error === 'string' ? result.error : `本地分析服务返回错误（HTTP ${response.status}）。`
-    throw new AnalysisError(response.status === 413 ? '这段聊天太长，请缩短日期范围再试。' : detail, response.status)
+    throw new AnalysisError(detail, response.status)
   }
   const allowed = new Set(messages.map(message => message.id))
   if (!object(result) || !Array.isArray(result.events) || !result.events.every(event =>
     isEvent(event) && event.sourceIds.every(id => allowed.has(id)))) {
     throw new Error('模型返回的事件或原话编号无效，请重试。')
   }
-  return { range, fingerprint: fingerprint(messages), events: result.events }
+  return { range, fingerprint: analysisFingerprint(messages), events: result.events,
+    ...(typeof result.eventLimit === 'number' && Number.isSafeInteger(result.eventLimit) && result.eventLimit > 0
+      ? { eventLimit: result.eventLimit } : {}) }
 }
 
 export const demoContactEvents: ContactEvent[] = [

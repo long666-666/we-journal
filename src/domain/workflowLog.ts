@@ -6,6 +6,7 @@ export type WorkflowStepStatus = 'pending' | 'running' | 'done' | 'failed' | 'sk
 type WorkflowRange = { start: string; end: string };
 type WorkflowContext = {
   contactId: string;
+  jobId?: string;
   bookTitle: string;
   chapterTitle?: string;
   range?: WorkflowRange;
@@ -55,6 +56,7 @@ function isWorkflowLog(value: unknown): value is WorkflowLog {
   const steps = value.steps;
   const range = value.range;
   return typeof value.id === 'string' && typeof value.contactId === 'string' && typeof value.bookTitle === 'string'
+    && (value.jobId === undefined || typeof value.jobId === 'string')
     && Number.isFinite(value.createdAt) && (value.chapterTitle === undefined || typeof value.chapterTitle === 'string')
     && (range === undefined || (isRecord(range) && typeof range.start === 'string' && typeof range.end === 'string'))
     && workflowSteps.every(step => isStepLog(steps[step]))
@@ -114,7 +116,7 @@ function logText(value: string | undefined, limit: number) {
     .trim().slice(0, limit) || undefined;
 }
 
-export function startWorkflow({ contactId, bookTitle, chapterTitle, range }: WorkflowContext): string {
+export function startWorkflow({ contactId, jobId, bookTitle, chapterTitle, range }: WorkflowContext): string {
   const id = crypto.randomUUID();
   const steps = {
     analysis: { status: 'pending' },
@@ -123,7 +125,7 @@ export function startWorkflow({ contactId, bookTitle, chapterTitle, range }: Wor
     layout: { status: 'pending' },
   } satisfies WorkflowLog['steps'];
   const run = {
-    id, contactId, createdAt: Date.now(), steps, range,
+    id, contactId, jobId, createdAt: Date.now(), steps, range,
     bookTitle: logText(bookTitle, 100) ?? '回忆册',
     chapterTitle: logText(chapterTitle, 100),
   };

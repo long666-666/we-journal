@@ -4,13 +4,18 @@ import { isEditorialMessage } from '../../domain/editorialMessages'
 import { isJournalArtwork, isJournalTheme, type JournalTheme } from '../../domain/journalTheme'
 
 export type JournalAccent = 'quote' | 'ticket' | 'receipt' | 'none'
+export const jacketNames = {
+  sea: '晴日海岸', noodles: '一碗热面', flowers: '春日来信', moon: '月下灯火', bicycle: '单车时光', cake: '草莓蛋糕',
+} as const
+export type Jacket = keyof typeof jacketNames
+export function isJacket(value: unknown): value is Jacket {
+  return typeof value === 'string' && Object.hasOwn(jacketNames, value)
+}
 export type StoryIllustrationLayout = 'illustration-top' | 'illustration-bottom' | 'illustration-margin'
 
-export interface StoryVisual {
-  theme: JournalTheme
-  layout: StoryIllustrationLayout
-  artwork: string
-}
+export type StoryVisual =
+  | { kind?: undefined; theme: JournalTheme; layout: StoryIllustrationLayout; artwork: string }
+  | { kind: 'object'; objectPlacement: 'side' | 'inline'; artwork: string; scene?: boolean }
 
 export function chapterArtId(sectionId: string) {
   return JSON.stringify(['chapter-art', sectionId])
@@ -32,13 +37,19 @@ export interface JournalSection {
   accent: JournalAccent
   accentText: string
   accentAfter: number
+  note?: string
+  artLayout?: 'auto' | 'left' | 'right' | 'wide'
+  artCrop?: 'full' | { x: number; y: number; width: number; height: number }
   visual?: StoryVisual
+  visualStored?: boolean
+  visualJobId?: string
 }
 
 export interface PaperPlacement {
   x: number
   y: number
   scale: number
+  frame?: { x: number; y: number; width: number }
   hidden?: boolean
 }
 
@@ -46,11 +57,15 @@ export type PaperPlacements = Record<string, PaperPlacement>
 
 export interface JournalDraft {
   version: 1
+  jacket?: Jacket
+  updatedAt?: number
+  paperStock?: 'grid' | 'dots' | 'lined'
   title: string
   coverTitle: string
   coverCaption: string
   closingNote: string
   sections: JournalSection[]
+  appliedJobIds?: string[]
   placements?: PaperPlacements
   theme?: JournalTheme
   artwork?: string
@@ -73,28 +88,51 @@ function optionalIds(value: unknown) {
   return value === undefined || (Array.isArray(value) && value.every(id => typeof id === 'string'))
 }
 
+function isCrop(value: unknown) {
+  if (value === undefined || value === 'full') return true
+  if (!record(value)) return false
+  const { x, y, width, height } = value
+  return typeof x === 'number' && x >= 0 && typeof y === 'number' && y >= 0 &&
+    typeof width === 'number' && width >= .05 && typeof height === 'number' && height >= .05 &&
+    x + width <= 1.00001 && y + height <= 1.00001
+}
+
 function isSection(value: unknown): value is JournalSection {
   return record(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
     optionalIds(value.eventIds) && Array.isArray(value.entries) && value.entries.every(isEntry) &&
     accentOptions.includes(value.accent as JournalAccent) &&
     typeof value.accentText === 'string' && Number.isInteger(value.accentAfter) &&
-    (value.visual === undefined || isStoryVisual(value.visual))
+    (value.note === undefined || typeof value.note === 'string') &&
+    isCrop(value.artCrop) &&
+    (value.artLayout === undefined || ['auto', 'left', 'right', 'wide'].includes(String(value.artLayout))) &&
+    (value.visual === undefined || isStoryVisual(value.visual)) &&
+    (value.visualStored === undefined || typeof value.visualStored === 'boolean') &&
+    (value.visualJobId === undefined || typeof value.visualJobId === 'string')
 }
 
 export function isStoryVisual(value: unknown): value is StoryVisual {
-  return record(value) && isJournalTheme(value.theme) && isJournalArtwork(value.artwork) &&
-    illustrationLayouts.includes(value.layout as StoryIllustrationLayout)
+  if (!record(value) || !isJournalArtwork(value.artwork)) return false
+  return value.kind === 'object' ? (value.scene === undefined || typeof value.scene === 'boolean') &&
+    (value.objectPlacement === 'side' || value.objectPlacement === 'inline') :
+    value.kind === undefined && isJournalTheme(value.theme) &&
+      illustrationLayouts.includes(value.layout as StoryIllustrationLayout)
 }
 
 function isPlacement(value: unknown): value is PaperPlacement {
   return record(value) && typeof value.x === 'number' && Number.isFinite(value.x) &&
     typeof value.y === 'number' && Number.isFinite(value.y) &&
     typeof value.scale === 'number' && value.scale >= .35 && value.scale <= 3 &&
+    (value.frame === undefined || (record(value.frame) && Number.isFinite(value.frame.x) &&
+      Number.isFinite(value.frame.y) && typeof value.frame.width === 'number' && value.frame.width > 0 && value.frame.width <= 620)) &&
     (value.hidden === undefined || typeof value.hidden === 'boolean')
 }
 
 export function isJournalDraft(value: unknown): value is JournalDraft {
   return record(value) && value.version === 1 &&
+    (value.jacket === undefined || isJacket(value.jacket)) &&
+    (value.updatedAt === undefined || Number.isFinite(value.updatedAt)) &&
+    (value.paperStock === undefined || (typeof value.paperStock === 'string' && ['grid', 'dots', 'lined'].includes(value.paperStock))) &&
+    optionalIds(value.appliedJobIds) &&
     [value.title, value.coverTitle, value.coverCaption, value.closingNote].every((item) => typeof item === 'string') &&
     Array.isArray(value.sections) && value.sections.length > 0 && value.sections.every(isSection) &&
     (value.theme === undefined || isJournalTheme(value.theme)) &&

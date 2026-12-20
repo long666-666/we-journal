@@ -1,145 +1,341 @@
-import type { JournalTheme } from '../../domain/journalTheme'
-import { chapterArtId, type JournalDraft, type JournalEntry, type JournalSection, type StoryVisual } from './draft'
+import type { ArtBounds } from './artBounds'
+import { chapterArtId, type JournalDraft, type JournalEntry, type JournalSection, type PaperPlacement, type StoryVisual } from './draft'
 
-export const PAPER_METRICS = {
-  columnWidth: 368,
-  bodyFontSize: 21,
-  lineHeight: 31,
-  bodyHeight: 508,
-  itemGap: 28,
-  accentHeight: 114,
-}
-
-const bodyFace = '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif'
+// All geometry is in units of a 620-wide page. Reader, print and PNG share it.
+export const PAPER_METRICS = { width: 620, columnWidth: 532, bodyHeight: 720 }
+export const paperUnit = (value: number) => (value * 100 / PAPER_METRICS.width) + 'cqw'
+const { columnWidth, bodyHeight } = PAPER_METRICS
+const bodyFace = '"Journal WenKai", "KaiTi", "STKaiti", "Songti SC", serif'
 const noLineStart = /^[，。！？、；：…）》】」』〕〉”’％,.!?:;%)]$/u
 const noLineEnd = /^[（《【「『〔〈“‘(]$/u
 const graphemes = new Intl.Segmenter('zh-CN', { granularity: 'grapheme' })
-
-type EntryFlow = { kind: 'entry'; id: string; entry: JournalEntry; lines: string[]; continued: boolean }
-type AccentFlow = { kind: 'accent'; id: string; accent: JournalSection['accent']; text: string }
+type Box = { x: number; y: number; width: number; height: number }
+type Row = Box & { text: string; end: number }
+type EntryFlow = { kind: 'entry'; id: string; entry: JournalEntry; rows: Row[]; continued: boolean; date: string; top: number }
+type AccentFlow = { kind: 'accent'; id: string; accent: JournalSection['accent']; text: string; box: Box }
+type Artwork = Box & { bounds: ArtBounds; layout: 'wide' | 'left' | 'right' }
+type Measure = (line: string, size: number) => number
 export type JournalFlow = EntryFlow | AccentFlow
-export interface JournalPage {
+
+export interface JournalPageSection {
   id: string
   sectionId: string
-  number: number
   title: string
   items: JournalFlow[]
   sourceIds: string[]
   startDate: string
   endDate: string
-  closingNote?: string
-  theme?: JournalTheme
+  continued: boolean
+  note?: string
   visual?: StoryVisual
+  art?: Artwork
+  height: number
+  headingSize: number
+  header: number
+  noteBox?: Box
+}
+export interface JournalPage extends JournalPageSection {
+  number: number
+  paperStock: JournalDraft['paperStock']
+  sections: JournalPageSection[]
+  closingNote?: string
+  closingHeight: number
+  fontSize: number
+  sectionGap: number
+  used: number
 }
 
-// The illustration slots are 30 or 22 container-width units in the paper CSS.
-// Pagination measures a reference paper that is 620 px wide.
-const illustrationHeight: Record<StoryVisual['layout'], number> = {
-  'illustration-top': 186,
-  'illustration-bottom': 186,
-  'illustration-margin': 137,
+function measureJournal(): Measure {
+  const context = document.createElement('canvas').getContext('2d')
+  if (!context) return (line, size) => Array.from(line).length * size
+  let lastSize = 0
+  const cache = new Map<string, number>()
+  return (line, size) => {
+    if (lastSize !== size) {
+      lastSize = size
+      context.font = '500 ' + size + 'px ' + bodyFace
+    }
+    const key = size + ':' + line
+    const known = cache.get(key)
+    if (known !== undefined) return known
+    const width = context.measureText(line).width
+    if (cache.size < 8000) cache.set(key, width)
+    return width
+  }
 }
 
-export function wrapJournalText(value: string, maxWidth: number, measure: (line: string) => number) {
-  return value.split(/\r?\n/).flatMap((paragraph) => {
-    const lines: string[] = []
+// Ask for a fresh rectangle at every line, including after a manual line break.
+// Keep UTF-16 offsets so a continuation can reflow to full width without losing text.
+function wrap(value: string, boxAt: (index: number) => Box, measure: (line: string) => number) {
+  const rows: Row[] = []
+  let start = 0
+  for (const paragraph of value.split('\n')) {
+    const firstRow = rows.length
     let current: string[] = []
+    let box = boxAt(rows.length)
+    const push = () => {
+      const text = current.join('')
+      start += text.length
+      rows.push({ ...box, text: text.replace(/\r$/, ''), end: start })
+    }
     for (const { segment: character } of graphemes.segment(paragraph)) {
-      if (current.length > 0 && measure(current.join('') + character) > maxWidth) {
+      if (current.length && measure(current.join('') + character) > box.width - 3) {
         const carried: string[] = []
         if (noLineStart.test(character)) {
-          while (current.length > 1 && noLineStart.test(current[current.length - 1])) carried.unshift(current.pop()!)
+          while (current.length > 1 && noLineStart.test(current.at(-1)!)) carried.unshift(current.pop()!)
           if (current.length > 1) carried.unshift(current.pop()!)
         }
-        if (current.length > 1 && noLineEnd.test(current[current.length - 1])) carried.unshift(current.pop()!)
-        if (measure(carried.join('') + character) > maxWidth) {
-          current.push(...carried)
-          carried.length = 0
-        }
-        lines.push(current.join('').trimEnd())
+        if (current.length > 1 && noLineEnd.test(current.at(-1)!)) carried.unshift(current.pop()!)
+        push()
+        box = boxAt(rows.length)
         current = carried
       }
-      if (current.length > 0 || character.trim()) current.push(character)
+      current.push(character)
     }
-    lines.push(current.join('').trimEnd())
-    return lines
-  })
-}
-
-function measureJournal() {
-  const canvas = document.createElement('canvas')
-  const context = canvas.getContext('2d')
-  if (!context) return (line: string) => Array.from(line).length * PAPER_METRICS.bodyFontSize
-  context.font = '500 ' + PAPER_METRICS.bodyFontSize + 'px ' + bodyFace
-  return (line: string) => context.measureText(line).width
-}
-
-export function paginateDraft(draft: JournalDraft, demo = false): JournalPage[] {
-  const pages: JournalPage[] = []
-  const firstNumber = demo ? 9 : 2
-  const measure = measureJournal()
-  const { columnWidth, lineHeight, bodyHeight, itemGap, accentHeight } = PAPER_METRICS
-  for (const [sectionIndex, section] of draft.sections.entries()) {
-    const closing = sectionIndex === draft.sections.length - 1 ? draft.closingNote.trim() : ''
-    const noteLines = closing ? wrapJournalText(closing, 500, measure).length : 0
-    const bodyBudget = bodyHeight - Math.max(0, noteLines - 1) * 29
-    const visual = draft.placements?.[chapterArtId(section.id)]?.hidden ? undefined : section.visual
-    let items: JournalFlow[] = []
-    let occupied = 0
-    let part = 0
-    function pageBudget() {
-      return bodyBudget - (!part && visual ? illustrationHeight[visual.layout] + itemGap : 0)
-    }
-    function flush() {
-      const entries = items.filter((item): item is EntryFlow => item.kind === 'entry')
-      const dates = entries.map(({ entry }) => entry.date).filter(Boolean).sort()
-      pages.push({
-        id: section.id + '-' + part,
-        sectionId: section.id,
-        number: firstNumber + pages.length,
-        title: part ? section.title + '（续）' : section.title,
-        items,
-        sourceIds: [...new Set(entries.flatMap(({ entry }) => entry.sourceIds ?? (entry.sourceId ? [entry.sourceId] : [])))],
-        startDate: dates[0] ?? '',
-        endDate: dates.at(-1) ?? '',
-        theme: section.visual?.theme,
-        visual: part === 0 ? visual : undefined,
-      })
-      items = []
-      occupied = 0
-      part += 1
-    }
-
-    function appendAccent() {
-      if (occupied + itemGap + accentHeight > pageBudget() && items.length) flush()
-      const gap = items.length ? itemGap : 0
-      items.push({ kind: 'accent', id: section.id + '-accent', accent: section.accent, text: section.accentText })
-      occupied += gap + accentHeight
-    }
-
-    for (const [entryIndex, entry] of section.entries.entries()) {
-      const lines = wrapJournalText(entry.text, columnWidth - 3, measure)
-      let offset = 0
-      while (offset < lines.length) {
-        let gap = items.length ? itemGap : 0
-        let capacity = Math.floor((pageBudget() - occupied - gap) / lineHeight)
-        if (items.length && (capacity < 2 || (lines.length - offset <= 5 && lines.length - offset > capacity))) {
-          flush()
-          gap = 0
-          capacity = Math.floor(pageBudget() / lineHeight)
+    push()
+    // Avoid leaving one character and a full stop on their own line.
+    if (rows.length > firstRow + 1) {
+      const last = rows.at(-1)!
+      const previous = rows.at(-2)!
+      if (last.text && last.text.length < 4) {
+        const chars = Array.from(graphemes.segment(previous.text), item => item.segment)
+        let take = 5 - last.text.length
+        while (take < chars.length && (noLineStart.test(chars.at(-take)!) || noLineEnd.test(chars.at(-take - 1)!))) take++
+        const tail = chars.slice(-take).join('')
+        if (chars.length - take >= 5 && measure(tail + last.text) <= last.width - 3) {
+          previous.text = previous.text.slice(0, -tail.length)
+          previous.end -= tail.length
+          last.text = tail + last.text
         }
-        const visibleLines = lines.slice(offset, offset + Math.max(1, capacity))
-        items.push({ kind: 'entry', id: entry.id + '-' + offset, entry, lines: visibleLines, continued: offset > 0 })
-        occupied += gap + visibleLines.length * lineHeight
-        offset += visibleLines.length
-      }
-      if (section.accent !== 'none' && section.accentAfter === entryIndex) {
-        appendAccent()
       }
     }
-    if (section.accent !== 'none' && (!section.entries.length || section.accentAfter >= section.entries.length)) appendAccent()
-    if (items.length || !part) flush()
-    if (closing) pages[pages.length - 1].closingNote = closing
+    if (start < value.length) rows[rows.length - 1].end = ++start
   }
+  return rows
+}
+
+type Block = { entry: JournalEntry; offset: number; text: string; accent: boolean }
+type Piece = {
+  section: JournalSection; part: number; blocks: Block[]; note?: string; closing?: string
+  visual?: StoryVisual; bounds?: ArtBounds; placement?: PaperPlacement; variant: number
+}
+function dimensions(level: number) {
+  return {
+    fontSize: 21 + level * 1.5, line: 32 + level * 3, gap: 10 + level * 3,
+    header: 99 + level * 9, sectionGap: 26 + level * 4,
+  }
+}
+const fallbackBounds: ArtBounds = { ratio: 1, cutout: false, crop: { x: 0, y: 0, width: 1, height: 1 } }
+
+function placeArt(piece: Piece, level: number, leadHeight: number) {
+  if (!piece.visual) return
+  const bounds = piece.bounds ?? fallbackBounds
+  const { ratio, cutout } = bounds
+  const { visual, section, placement } = piece
+  const { header, line } = dimensions(level)
+  const explicit = section.artLayout && section.artLayout !== 'auto' ? section.artLayout : undefined
+  const wide = ratio >= 1.28 || (!visual.kind && visual.layout !== 'illustration-margin')
+  const layout = explicit ?? (wide ? 'wide' : (piece.variant % 2 ? 'left' : 'right'))
+  const inset = cutout ? 0 : 16
+  const maxWidth = layout === 'wide' ? 386 + level * 30 : 195 + level * 16
+  const maxHeight = layout === 'wide' ? 202 + level * 35 : 206 + level * 23
+  const base = placement?.frame
+  const preferred = base?.width ?? Math.min(maxWidth, (maxHeight - inset) * ratio + inset)
+  const belowLead = visual.kind ? piece.blocks.length > 1 || piece.variant % 2 === 1 : visual.layout === 'illustration-bottom'
+  const intro = layout === 'wide'
+    ? (belowLead && leadHeight <= line * 5 ? leadHeight : 0)
+    : (visual.kind && visual.objectPlacement === 'inline' && leadHeight > line ? line : 0)
+  const scale = placement?.scale ?? 1
+  const dx = (placement?.x ?? 0) * 6.2
+  const dy = (placement?.y ?? 0) * 6.2
+  const maxBottom = placement ? bodyHeight - 88 : bodyHeight - 14
+  const width = Math.min(preferred, (columnWidth + 28) / scale,
+    ((maxBottom - header - 14) / scale - inset) * ratio + inset)
+  const height = (width - inset) / ratio + inset
+  const preferredX = base?.x ?? (layout === 'wide' ? (columnWidth - width) / 2 : layout === 'left' ? 4 : columnWidth - width - 4)
+  const preferredY = base?.y ?? header + intro + (layout === 'wide' ? 19 : cutout ? 6 : 14)
+  const x = Math.min(columnWidth + 14 - width * scale, Math.max(-14, preferredX + dx)) - dx
+  const y = Math.min(maxBottom - height * scale, Math.max(header, preferredY + dy)) - dy
+  // The canvas applies the user's transform. Only the exclusion box uses final coordinates.
+  const box: Artwork = { x, y, width, height, bounds, layout }
+  const left = x + dx
+  const top = y + dy
+  return { box, left: left - 18, right: left + width * scale + 18,
+    top: top - (layout === 'wide' ? 18 : cutout ? 6 : 14), bottom: top + height * scale + 15 }
+}
+
+function compose(piece: Piece, level: number, measure: Measure): JournalPageSection {
+  const { section, part, blocks, visual, note } = piece
+  const { line, header, gap, fontSize } = dimensions(level)
+  const dates = blocks.map(block => block.entry.date).filter(Boolean).sort()
+  const startDate = dates[0] ?? ''
+  const endDate = dates.at(-1) ?? ''
+  const title = (section.title || '未命名章节') + (part ? '（续）' : '')
+  const headingSize = Math.min(35 + 2.5 * level, 516 / Math.max(1, Array.from(title).length))
+  const lead = blocks[0]
+  const leadHeight = !visual || !lead || lead.accent ? 0 : line * wrap(lead.text, index => ({
+    x: 0, y: 0, width: columnWidth - (!index && startDate !== endDate && lead.entry.date ? 73 : 0), height: line,
+  }), value => measure(value, fontSize)).length
+  const art = placeArt(piece, level, leadHeight)
+  const items: JournalFlow[] = []
+  let y = header
+
+  function space(height: number, minWidth: number): Box {
+    if (art && y < art.bottom && y + height > art.top) {
+      const left = Math.max(0, art.left)
+      const right = Math.max(0, columnWidth - art.right)
+      if (Math.max(left, right) >= minWidth) {
+        return { x: left >= right ? 0 : art.right, y, width: Math.min(columnWidth, Math.max(left, right)), height }
+      }
+      y = art.bottom
+    }
+    return { x: 0, y, width: columnWidth, height }
+  }
+
+  function insertAccent() {
+    const text = section.accentText.trim()
+    const size = section.accent === 'quote' ? 23 : 19
+    const printed = section.accent === 'quote' ? '「' + text + '」' : text.replaceAll('｜', ' · ')
+    const width = Math.min(columnWidth - 8, Math.max(184, measure(printed, size) + 76))
+    const rows = Math.ceil((measure(printed, size) + 8) / (width - 58))
+    const height = Math.max(54, 26 + rows * 29)
+    const available = space(height, width)
+    const x = available.x + Math.max(0, (available.width - width) * .46)
+    items.push({ kind: 'accent', id: section.id + '-accent', text, accent: section.accent, box: { x, y, width, height } })
+    y += height
+  }
+
+  for (const [index, { entry, offset, text, accent }] of blocks.entries()) {
+    if (index) y += gap
+    const showDate = startDate !== endDate && entry.date && entry.date !== blocks[index - 1]?.entry.date && !offset
+    const date = showDate ? entry.date.slice(5).replace('-', '.') : ''
+    const rows = wrap(text, row => {
+      const prefix = !row && date ? 73 : 0
+      const box = space(line, fontSize * 5.5 + prefix)
+      y += line
+      return { ...box, x: box.x + prefix, width: box.width - prefix }
+    }, value => measure(value, fontSize))
+    items.push({ kind: 'entry', id: entry.id + '-' + offset, entry, rows, continued: offset > 0, date, top: rows[0].y })
+    if (accent) {
+      y += gap
+      insertAccent()
+    }
+  }
+  if (!blocks.length) {
+    if (!section.entries.length && section.accent !== 'none' && section.accentText.trim()) insertAccent()
+    else y += line
+  }
+  y = Math.max(y, art?.bottom ?? 0)
+  let noteBox: Box | undefined
+  if (note) {
+    y += gap
+    const height = 14 + 25 * Math.max(1, Math.ceil(measure(note, 18) / (columnWidth - 54)))
+    noteBox = { x: 0, y, width: columnWidth, height }
+    y += height
+  }
+  return {
+    id: section.id + '-' + part, sectionId: section.id, title, items,
+    sourceIds: [...new Set(blocks.flatMap(({ entry }) => [
+      ...(entry.sourceIds ?? []), ...(entry.sourceId ? [entry.sourceId] : []),
+    ]))],
+    startDate, endDate, continued: part > 0, note, visual, art: art?.box,
+    height: y, header, headingSize, noteBox,
+  }
+}
+
+// Split only at measured row boundaries. Leave the insert with the last line of
+// its paragraph and the commentary on the final fragment of the story.
+function splitPiece(piece: Piece, composed: JournalPageSection, measure: Measure): [Piece, Piece] | undefined {
+  const flows = composed.items.filter((flow): flow is EntryFlow => flow.kind === 'entry')
+  for (let i = flows.length - 1; i >= 0; i--) {
+    const { rows } = flows[i]
+    const block = piece.blocks[i]
+    const last = i === flows.length - 1
+    let count = rows.filter(row => row.y + row.height <= bodyHeight).length
+    if (last || count < rows.length) count = Math.min(count, rows.length - 2)
+    while (count > 0 && (count > 1 || count === rows.length || !i)) {
+      const whole = count === rows.length
+      const end = rows[count - 1].end
+      const opening = { ...piece, note: undefined, closing: undefined, blocks: [
+        ...piece.blocks.slice(0, i), whole ? block : { ...block, text: block.text.slice(0, end).replace(/\n$/, ''), accent: false },
+      ] }
+      if (compose(opening, 0, measure).height <= bodyHeight) {
+        const rest = piece.blocks.slice(i + 1)
+        if (!whole) rest.unshift({ ...block, offset: block.offset + end, text: block.text.slice(end) })
+        return [opening, { ...piece, part: piece.part + 1, visual: undefined, blocks: rest }]
+      }
+      count = Math.min(count - 1, rows.length - 2)
+    }
+  }
+  // A user may have enlarged an illustration until it fills an entire page.
+  if (piece.visual) return [{ ...piece, blocks: [], note: undefined, closing: undefined },
+    { ...piece, part: piece.part + 1, visual: undefined, blocks: piece.blocks }]
+}
+
+export function paginateDraft(draft: JournalDraft, demo = false, bounds?: ReadonlyMap<string, ArtBounds>): JournalPage[] {
+  const pages: JournalPage[] = []
+  const measure = measureJournal()
+  const firstNumber = demo ? 9 : 2
+  let pending: Piece[] = []
+  let used = 0
+  const closingSize = (value?: string) => value ? 18 + 26 * value.split('\n').reduce((total, line) =>
+    total + Math.max(1, Math.ceil(measure(line, 19) / (columnWidth - 48))), 0) : 0
+
+  function flush() {
+    if (!pending.length) return
+    const closingNote = pending.at(-1)?.closing
+    const closingHeight = closingSize(closingNote)
+    // Keep short stories together first, then spend available space on type
+    // and illustration scale. Expanding a page can never create a new page.
+    for (let level = 4; level >= 0; level--) {
+      const { fontSize, sectionGap } = dimensions(level)
+      const sections = pending.map(piece => compose(piece, level, measure))
+      const total = sections.reduce((sum, part) => sum + part.height, closingHeight) + (sections.length - 1) * sectionGap
+      if (total > bodyHeight && level) continue
+      const dates = sections.flatMap(section => [section.startDate, section.endDate]).filter(Boolean).sort()
+      pages.push({
+        ...sections[0], number: firstNumber + pages.length, sections, closingNote, closingHeight, paperStock: draft.paperStock,
+        fontSize, sectionGap, used: total,
+        items: sections.flatMap(section => section.items),
+        sourceIds: [...new Set(sections.flatMap(section => section.sourceIds))],
+        startDate: dates[0] ?? '', endDate: dates.at(-1) ?? '',
+      })
+      break
+    }
+    pending = []
+    used = 0
+  }
+
+  for (const [index, section] of draft.sections.entries()) {
+    const isLast = index === draft.sections.length - 1
+    const placement = draft.placements?.[chapterArtId(section.id)]
+    const accentIndex = Math.max(0, Math.min(section.accentAfter, section.entries.length - 1))
+    let piece: Piece = {
+      section, part: 0, variant: index, placement, bounds: bounds?.get(section.id),
+      visual: placement?.hidden ? undefined : section.visual,
+      note: draft.placements?.[JSON.stringify(['story-note', section.id])]?.hidden ? undefined : section.note?.trim().replace(/\s*\n\s*/g, ' '),
+      closing: isLast && !draft.placements?.[JSON.stringify(['closing'])]?.hidden ? draft.closingNote.trim().replace(/\s*\n\s*/g, ' ') : '',
+      blocks: section.entries.map((entry, position) => ({
+        entry, offset: 0, text: entry.text,
+        accent: position === accentIndex && section.accent !== 'none' && Boolean(section.accentText.trim()),
+      })),
+    }
+    for (;;) {
+      const compact = compose(piece, 0, measure)
+      const size = compact.height + closingSize(piece.closing)
+      if (pending.length && used + dimensions(0).sectionGap + size > bodyHeight) flush()
+      const split = size > bodyHeight && piece.blocks.length ? splitPiece(piece, compact, measure) : undefined
+      if (!split) {
+        used += (pending.length ? dimensions(0).sectionGap : 0) + size
+        pending.push(piece)
+        break
+      }
+      const [opening, rest] = split
+      pending.push(opening)
+      flush()
+      piece = rest
+    }
+  }
+  flush()
   return pages
 }

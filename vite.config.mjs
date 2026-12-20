@@ -1,12 +1,20 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { journalModelMiddleware } from './server/journalModel.mjs';
+import { journalJobsMiddleware, startJournalJobs } from './server/journalJobs.mjs';
 import { modelSettingsMiddleware } from './server/modelConnection.mjs';
 import { topicKeywordsMiddleware } from './server/topicKeywords.mjs';
 import { imageModelMiddleware } from './server/imageModel.mjs';
+import { storyVisualJobsMiddleware, startStoryVisualJobs } from './server/storyVisualJobs.mjs';
+import { generationSettingsMiddleware } from './server/generationSettings.mjs';
 
 function registerModelEndpoints(server) {
+  startJournalJobs();
+  startStoryVisualJobs();
   server.middlewares.use(modelSettingsMiddleware);
+  server.middlewares.use(generationSettingsMiddleware);
+  server.middlewares.use(journalJobsMiddleware);
+  server.middlewares.use(storyVisualJobsMiddleware);
   server.middlewares.use(journalModelMiddleware);
   server.middlewares.use(topicKeywordsMiddleware);
   server.middlewares.use(imageModelMiddleware);

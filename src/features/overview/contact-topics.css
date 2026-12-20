@@ -1,6 +1,6 @@
 .profile-module-chooser, .profile-topic-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
 .profile-module-chooser { margin: .8rem 0; }
-.profile-module-chooser [aria-pressed="true"] { background: #593c33; border-color: var(--accent); color: var(--text); }
+.profile-module-chooser [aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
 .profile-topic { display: grid; gap: .7rem; }
 .profile-topic p { margin: 0; }
 .profile-topic-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .6rem; }
@@ -12,7 +12,7 @@
 .profile-topic-terms b { color: var(--text); }
 .profile-topic-dictionary > summary { cursor: pointer; color: var(--accent-hover); }
 .profile-topic-dictionary > :not(summary) { margin-top: .6rem; }
-.profile-topic-feedback[role="alert"] { color: #f4b79d; }
+.profile-topic-feedback[role="alert"] { color: var(--accent-ink); }
 .profile-topic-examples { display: grid; border-top: 1px solid var(--line); padding-top: .5rem; }
 .profile-topic-examples h3 { margin: .12rem 0 .4rem; font-size: .95rem; }
 .profile-topic-examples button { display: flex; align-items: center; justify-content: space-between; text-align: left; gap: .6rem; min-width: 0; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: .5rem .35rem; }

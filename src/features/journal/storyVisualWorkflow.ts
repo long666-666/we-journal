@@ -1,6 +1,7 @@
 import { isImageResponse, isJournalArtwork, isJournalTheme } from '../../domain/journalTheme'
 import { setWorkflowStep, updateWorkflow } from '../../domain/workflowLog'
-import type { JournalSection } from './draft'
+import type { VisualChapterAsset } from '../../domain/storyVisualJobs'
+import type { JournalSection, StoryVisual } from './draft'
 
 const layouts = ['illustration-top', 'illustration-bottom', 'illustration-margin'] as const
 type Crop = { x: number; y: number; width: number; height: number }
@@ -44,6 +45,43 @@ function draw(source: HTMLImageElement, limit: number, crop = { x: 0, y: 0, widt
   return canvas
 }
 
+async function decodeReference(image: unknown, signal: AbortSignal) {
+  if (!isImageResponse(image)) throw new Error('生图服务未返回可读取的参考图。')
+  const raster = new Image()
+  raster.src = image
+  await raster.decode()
+  signal.throwIfAborted()
+  return raster
+}
+
+function chapterArtwork(raster: HTMLImageElement, crop?: Crop) {
+  // A wide illustration can occupy almost the full 1080px share image.
+  // Keep fine pen strokes at native size unless the encoded image is large.
+  let artwork = draw(raster, 1024, crop).toDataURL('image/webp', .88)
+  if (artwork.length > 450_000) artwork = draw(raster, 800, crop).toDataURL('image/webp', .78)
+  if (artwork.length > 450_000) artwork = draw(raster, 640, crop).toDataURL('image/webp', .72)
+  if (!isJournalArtwork(artwork)) throw new Error('章节插画无法保存。')
+  return artwork
+}
+
+function cropArtwork(raster: HTMLImageElement, decoded: NonNullable<ReturnType<typeof imageLayout>>) {
+  return { theme: decoded.theme, layout: decoded.layout, artwork: chapterArtwork(raster, decoded.crop) }
+}
+
+function objectArtwork(raster: HTMLImageElement, objectPlacement: 'side' | 'inline', scene = false): StoryVisual {
+  return { kind: 'object', objectPlacement, artwork: chapterArtwork(raster), scene }
+}
+
+export async function rebuildStoryVisual(asset: VisualChapterAsset, signal: AbortSignal): Promise<StoryVisual> {
+  if (asset.kind === 'object') {
+    if (asset.objectPlacement !== 'side' && asset.objectPlacement !== 'inline') throw new Error('物件位置无效。')
+    return objectArtwork(await decodeReference(asset.image, signal), asset.objectPlacement, asset.scene)
+  }
+  const decoded = imageLayout(asset.layout)
+  if (!decoded) throw new Error('视觉模型未返回有效的图文位置和插画裁切区域。')
+  return cropArtwork(await decodeReference(asset.image, signal), decoded)
+}
+
 export function skipVisualSteps(id: string, reason: string) {
   for (const step of visualSteps) setWorkflowStep(id, step, 'skipped', reason)
 }
@@ -51,62 +89,67 @@ export function skipVisualSteps(id: string, reason: string) {
 export async function runStoryVisual(section: JournalSection, options: {
   id: string
   direction: string
+  characterContext: string
   signal: AbortSignal
   onStep: (step: Step) => void
-}) {
+}): Promise<StoryVisual | undefined> {
   const { id, direction, signal, onStep } = options
-  let current: Step = 'prompt'
-  const titles = { prompt: '按章节内容生成提示词', image: '生成本章版式参考图', layout: '识别纸页结构并提取独立插画' }
+  let step: Step = 'prompt'
+  let stopped = false
 
-  function begin(step: Step) {
-    signal.throwIfAborted()
-    current = step
-    setWorkflowStep(id, step, 'running', titles[step])
-    onStep(step)
+  function stop(status: 'failed' | 'skipped', message: string) {
+    if (stopped) return
+    stopped = true
+    setWorkflowStep(id, step, status, message)
+    for (const next of visualSteps.slice(visualSteps.indexOf(step) + 1)) {
+      setWorkflowStep(id, next, 'skipped', '前一步尚未完成。')
+    }
   }
 
+  const cancel = () => stop('skipped', '这次运行已取消。')
+  signal.addEventListener('abort', cancel, { once: true })
+
   try {
-    begin('prompt')
-    const promptResult = await post('/api/images/story-prompt', {
+    signal.throwIfAborted()
+    onStep(step)
+    setWorkflowStep(id, step, 'running', '结合双方的历史背景，提炼这个故事的主场景。')
+    const plan = await post('/api/images/story-prompt', {
       title: section.title,
+      purpose: 'journal-scene', characterContext: options.characterContext,
       paragraphs: section.entries.map(entry => entry.text.trim()).filter(Boolean).slice(0, 6).map(text => text.slice(0, 900)),
       ...(section.accentText ? { accentText: section.accentText } : {}),
       ...(direction.trim() ? { designDirection: direction.trim() } : {}),
+      force: true,
     }, signal)
-    if (typeof promptResult.prompt !== 'string' || !promptResult.prompt.trim() || typeof promptResult.summary !== 'string') {
-      throw new Error('模型未返回有效的本章生图提示词。')
-    }
-    setWorkflowStep(id, 'prompt', 'done', promptResult.summary, promptResult.prompt)
-
-    begin('image')
-    const generated = await post('/api/images/generate', { prompt: promptResult.prompt, size: '1024x1536' }, signal)
-    if (!isImageResponse(generated.image)) throw new Error('生图服务未返回可读取的参考图。')
-    const raster = new Image()
-    raster.src = generated.image
-    await raster.decode()
     signal.throwIfAborted()
-    const reference = draw(raster, 1050).toDataURL('image/webp', .82)
+    if (plan.kind === 'object' && plan.decision === 'skip') {
+      stop('skipped', typeof plan.summary === 'string' ? plan.summary : '本章缺少可以确定的场景。')
+      return
+    }
+    if (plan.kind !== 'object' || plan.decision !== 'generate' || typeof plan.prompt !== 'string' || !plan.prompt.trim() ||
+      (plan.objectPlacement !== 'side' && plan.objectPlacement !== 'inline')) {
+      throw new Error('模型未返回有效的场景插画提示词。')
+    }
+    setWorkflowStep(id, 'prompt', 'done', plan.summary, plan.prompt)
+
+    step = 'image'
+    onStep(step)
+    setWorkflowStep(id, step, 'running', '生成故事场景插画。')
+    const generated = await post('/api/images/generate', { prompt: plan.prompt, size: '1024x1024', purpose: 'journal-scene' }, signal)
+    const raster = await decodeReference(generated.image, signal)
+    const visual = objectArtwork(raster, plan.objectPlacement, true)
     let preview = draw(raster, 240).toDataURL('image/webp', .68)
     if (preview.length > 24_576) preview = draw(raster, 144).toDataURL('image/webp', .6)
     if (preview.length <= 24_576) updateWorkflow(id, { preview })
-    setWorkflowStep(id, 'image', 'done', `生图服务返回 ${raster.naturalWidth} × ${raster.naturalHeight} 的纸页参考图。`)
-
-    begin('layout')
-    const decoded = imageLayout(await post('/api/images/layout', { image: reference, mode: 'page' }, signal))
-    if (!decoded) throw new Error('视觉模型未返回有效的图文位置和插画裁切区域。')
-    let artwork = draw(raster, 740, decoded.crop).toDataURL('image/webp', .76)
-    if (artwork.length > 210_000) artwork = draw(raster, 550, decoded.crop).toDataURL('image/webp', .67)
-    if (!isJournalArtwork(artwork)) throw new Error('提取到的插画无法保存。')
-    signal.throwIfAborted()
-    const labels = { 'illustration-top': '图在正文上方', 'illustration-bottom': '图在正文下方', 'illustration-margin': '窄幅边栏插画' }
-    setWorkflowStep(id, 'layout', 'done', `${decoded.theme.name} · ${labels[decoded.layout]} · 正文、日期和插画可独立编辑。`,
-      `纸色 ${decoded.theme.paper}，文字 ${decoded.theme.ink}，裁切区域 ${[decoded.crop.x, decoded.crop.y, decoded.crop.width, decoded.crop.height].map(n => Math.round(n * 100) + '%').join(' / ')}`)
-    return { theme: decoded.theme, layout: decoded.layout, artwork }
+    setWorkflowStep(id, 'image', 'done', `场景插画尺寸 ${raster.naturalWidth} × ${raster.naturalHeight}。`)
+    setWorkflowStep(id, 'layout', 'done', '已保留完整插画，内页在本机取景并按段落排版。')
+    return visual
   } catch (error) {
     const message = signal.aborted ? '这次运行已取消。' : error instanceof Error && !(error instanceof TypeError)
       ? error.message : '本地视觉服务连接失败。'
-    setWorkflowStep(id, current, signal.aborted ? 'skipped' : 'failed', message)
-    for (const next of visualSteps.slice(visualSteps.indexOf(current) + 1)) setWorkflowStep(id, next, 'skipped', '前一步尚未完成。')
+    stop(signal.aborted ? 'skipped' : 'failed', message)
     throw new Error(message)
+  } finally {
+    signal.removeEventListener('abort', cancel)
   }
 }

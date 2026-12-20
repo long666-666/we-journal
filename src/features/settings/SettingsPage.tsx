@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { FolderOpen, RefreshCw, Unplug } from 'lucide-react';
+import GenerationLimits from './GenerationLimits';
 import WorkflowLogs from './WorkflowLogs';
 import './settings.css';
 
@@ -15,6 +16,7 @@ interface SettingsPageProps {
   onToggleSync: () => void;
   contactCount: number;
   messageCount: number;
+  openGenerationLimits?: boolean;
 }
 
 interface ModelSettings {
@@ -215,6 +217,7 @@ function ModelApiCard({ kind }: { kind: keyof typeof apiCards }) {
 
 export default function SettingsPage({
   sourceNames, autoSync, canConnect, updating, onImport, onConnect, onRefresh, onDisconnect, onToggleSync, contactCount, messageCount,
+  openGenerationLimits,
 }: SettingsPageProps) {
   const connected = sourceNames.length > 0;
 
@@ -254,6 +257,7 @@ export default function SettingsPage({
       </dl>
       {!canConnect && <p className="preferences-muted-note">此浏览器可通过「导入聊天」读取文件。</p>}
     </section>
+    <GenerationLimits openOnEntry={openGenerationLimits} />
     <ModelApiCard kind="text" />
     <ModelApiCard kind="image" />
     <WorkflowLogs />

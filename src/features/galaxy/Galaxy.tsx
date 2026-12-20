@@ -2,12 +2,15 @@ import { useMemo, useState } from 'react';
 import { ArrowRight, ChevronRight } from 'lucide-react';
 import { contactMetrics } from '../../domain/contactMetrics';
 import type { Archive, Contact, Message } from '../../domain/types';
+import { BookCover } from '../library/BookCover';
+import { getBooks, type ShelfBook } from '../library/books';
 import GalaxyMap from './GalaxyMap';
 import { formatStreak } from './metrics';
 import './galaxy.css';
 
 interface Props {
   archive: Archive;
+  demo: boolean;
   selectedId: string;
   onSelect: (id: string) => void;
   onOpenContact: (id: string) => void;
@@ -29,21 +32,13 @@ function Portrait({ url, name }: { url?: string; name: string }) {
   return <img className="wj-galaxy-portrait" src={url} alt={`${name}的漫画画像`} onError={() => setFailed(true)} />;
 }
 
-function JournalCover() {
-  const [visible, setVisible] = useState(true);
-  return (
-    <span className="wj-galaxy-cover" aria-hidden="true">
-      {visible ? <img src="/art/cover.webp" alt="" onError={() => setVisible(false)} /> : '记'}
-    </span>
-  );
-}
-
-function ContactPanel({ contact, messages, onOpenContact, onOpenJournal }: {
-  contact: Contact;
+function ContactPanel({ book, messages, onOpenContact, onOpenJournal }: {
+  book: ShelfBook;
   messages: Message[];
   onOpenContact: () => void;
   onOpenJournal: () => void;
 }) {
+  const { contact } = book;
   const statistics = useMemo(() => contactMetrics(messages), [messages]);
   const affinity = typeof contact.affinity === 'number' && Number.isFinite(contact.affinity)
     ? Math.min(100, Math.max(0, Math.round(contact.affinity)))
@@ -79,8 +74,8 @@ function ContactPanel({ contact, messages, onOpenContact, onOpenJournal }: {
       </section>
 
       <button className="wj-galaxy-book" type="button" onClick={onOpenJournal}>
-        <JournalCover />
-        <span><small>回忆册</small><strong>我和{contact.name}的回忆册</strong></span>
+        <span className="wj-galaxy-cover"><BookCover title={book.title} style={book.style} artwork={book.artwork} /></span>
+        <span><small>回忆册{book.chapters > 0 && ' · ' + book.chapters + ' 章'}</small><strong>{book.title}</strong></span>
         <ChevronRight className="wj-galaxy-book-arrow" size={19} aria-hidden="true" />
       </button>
 
@@ -89,17 +84,18 @@ function ContactPanel({ contact, messages, onOpenContact, onOpenJournal }: {
   );
 }
 
-export default function Galaxy({ archive, selectedId, onSelect, onOpenContact, onOpenJournal }: Props) {
-  const contacts = useMemo(() => archive.contacts.filter(contact => contact.kind === 'private'), [archive.contacts]);
-  const active = contacts.find(contact => contact.id === selectedId) ?? contacts[0];
-  const messages = useMemo(() => archive.messages.filter(message => message.contactId === active?.id), [archive.messages, active?.id]);
+export default function Galaxy({ archive, demo, selectedId, onSelect, onOpenContact, onOpenJournal }: Props) {
+  const books = useMemo(() => getBooks(archive, demo), [archive, demo]);
+  const contacts = useMemo(() => books.map(book => book.contact), [books]);
+  const active = books.find(book => book.contact.id === selectedId) ?? books[0];
+  const messages = useMemo(() => archive.messages.filter(message => message.contactId === active?.contact.id), [archive.messages, active]);
 
   return (
     <div className="wj-galaxy">
-      <GalaxyMap contacts={contacts} activeId={active?.id} onSelect={onSelect} />
+      <GalaxyMap contacts={contacts} activeId={active?.contact.id} onSelect={onSelect} />
       {active ? (
-        <ContactPanel key={active.id} contact={active} messages={messages}
-          onOpenContact={() => onOpenContact(active.id)} onOpenJournal={() => onOpenJournal(active.id)} />
+        <ContactPanel key={active.contact.id} book={active} messages={messages}
+          onOpenContact={() => onOpenContact(active.contact.id)} onOpenJournal={() => onOpenJournal(active.contact.id)} />
       ) : <aside className="wj-galaxy-details wj-galaxy-empty">导入一段私聊后，联系人就会出现在星图里。</aside>}
     </div>
   );
