@@ -1,5 +1,5 @@
 import type { ArtBounds } from './artBounds'
-import { chapterArtId, type JournalDraft, type JournalEntry, type JournalSection, type PaperPlacement, type StoryVisual } from './draft'
+import { chapterArtId, type Illustration, type JournalDraft, type JournalEntry, type JournalSection, type PaperPlacement, type StoryVisual } from './draft'
 
 // All geometry is in units of a 620-wide page. Reader, print and PNG share it.
 export const PAPER_METRICS = { width: 620, columnWidth: 532, bodyHeight: 720 }
@@ -11,7 +11,7 @@ const noLineEnd = /^[（《【「『〔〈“‘(]$/u
 const graphemes = new Intl.Segmenter('zh-CN', { granularity: 'grapheme' })
 type Box = { x: number; y: number; width: number; height: number }
 type Row = Box & { text: string; end: number }
-type EntryFlow = { kind: 'entry'; id: string; entry: JournalEntry; rows: Row[]; continued: boolean; date: string; top: number }
+type EntryFlow = { kind: 'entry'; id: string; entry: JournalEntry; rows: Row[]; continued: boolean; date: string; top: number; offset:number; fragment:string }
 type AccentFlow = { kind: 'accent'; id: string; accent: JournalSection['accent']; text: string; box: Box }
 type Artwork = Box & { bounds: ArtBounds; layout: 'wide' | 'left' | 'right' }
 type Measure = (line: string, size: number) => number
@@ -28,6 +28,7 @@ export interface JournalPageSection {
   continued: boolean
   note?: string
   visual?: StoryVisual
+  artId?:string
   art?: Artwork
   height: number
   headingSize: number
@@ -117,6 +118,7 @@ function wrap(value: string, boxAt: (index: number) => Box, measure: (line: stri
 type Block = { entry: JournalEntry; offset: number; text: string; accent: boolean }
 type Piece = {
   section: JournalSection; part: number; blocks: Block[]; note?: string; closing?: string
+  layer?: Illustration
   visual?: StoryVisual; bounds?: ArtBounds; placement?: PaperPlacement; variant: number
 }
 function dimensions(level: number) {
@@ -133,7 +135,8 @@ function placeArt(piece: Piece, level: number, leadHeight: number) {
   const { ratio, cutout } = bounds
   const { visual, section, placement } = piece
   const { header, line } = dimensions(level)
-  const explicit = section.artLayout && section.artLayout !== 'auto' ? section.artLayout : undefined
+  const artLayout=(piece.layer??section).artLayout
+  const explicit = artLayout && artLayout !== 'auto' ? artLayout : undefined
   const wide = ratio >= 1.28 || (!visual.kind && visual.layout !== 'illustration-margin')
   const layout = explicit ?? (wide ? 'wide' : (piece.variant % 2 ? 'left' : 'right'))
   const inset = cutout ? 0 : 16
@@ -215,7 +218,7 @@ function compose(piece: Piece, level: number, measure: Measure): JournalPageSect
       y += line
       return { ...box, x: box.x + prefix, width: box.width - prefix }
     }, value => measure(value, fontSize))
-    items.push({ kind: 'entry', id: entry.id + '-' + offset, entry, rows, continued: offset > 0, date, top: rows[0].y })
+    items.push({ kind: 'entry', id: entry.id + '-' + offset, entry, rows, continued: offset > 0, date, top: rows[0].y,offset,fragment:text })
     if (accent) {
       y += gap
       insertAccent()
@@ -238,7 +241,7 @@ function compose(piece: Piece, level: number, measure: Measure): JournalPageSect
     sourceIds: [...new Set(blocks.flatMap(({ entry }) => [
       ...(entry.sourceIds ?? []), ...(entry.sourceId ? [entry.sourceId] : []),
     ]))],
-    startDate, endDate, continued: part > 0, note, visual, art: art?.box,
+    startDate, endDate, continued: part > 0, note, visual, art: art?.box, artId:piece.layer?.id,
     height: y, header, headingSize, noteBox,
   }
 }
@@ -262,14 +265,42 @@ function splitPiece(piece: Piece, composed: JournalPageSection, measure: Measure
       if (compose(opening, 0, measure).height <= bodyHeight) {
         const rest = piece.blocks.slice(i + 1)
         if (!whole) rest.unshift({ ...block, offset: block.offset + end, text: block.text.slice(end) })
-        return [opening, { ...piece, part: piece.part + 1, visual: undefined, blocks: rest }]
+        return [opening, { ...piece, part: piece.part + 1, layer:undefined, visual: undefined, blocks: rest }]
       }
       count = Math.min(count - 1, rows.length - 2)
     }
   }
   // A user may have enlarged an illustration until it fills an entire page.
   if (piece.visual) return [{ ...piece, blocks: [], note: undefined, closing: undefined },
-    { ...piece, part: piece.part + 1, visual: undefined, blocks: piece.blocks }]
+    { ...piece, part: piece.part + 1, layer:undefined, visual: undefined, blocks: piece.blocks }]
+}
+
+// Each continuation drawing stays attached to the first visible text that
+// was selected. Re-find its excerpt after an edit before using the old offset.
+function fragments(section:JournalSection){
+  const groups:{layer:Illustration;blocks:Block[]}[]=[{layer:section,blocks:[]}]
+  const accentIndex=Math.max(0,Math.min(section.accentAfter,section.entries.length-1))
+  for(const [index,entry] of section.entries.entries()){
+    const starts=(section.pageArt??[]).filter(a=>a.entryId===entry.id&&(a.visualStored||a.visual||a.history?.length)).map(layer=>{
+      let offset=layer.offset
+      if(layer.anchor&&!entry.text.startsWith(layer.anchor,offset)){
+        const before=entry.text.lastIndexOf(layer.anchor,offset)
+        const after=entry.text.indexOf(layer.anchor,offset)
+        if(before>=0||after>=0)offset=before<0?after:after<0||offset-before<=after-offset?before:after
+      }
+      offset=Math.min(offset,entry.text.length)
+      if(offset&&/[\uDC00-\uDFFF]/.test(entry.text[offset]??''))offset--
+      return {offset,layer}
+    }).sort((a,b)=>a.offset-b.offset)
+    let offset=0
+    for(const start of starts){
+      if(start.offset>offset)groups.at(-1)!.blocks.push({entry,offset,text:entry.text.slice(offset,start.offset),accent:false})
+      groups.push({layer:start.layer,blocks:[]})
+      offset=start.offset
+    }
+    groups.at(-1)!.blocks.push({entry,offset,text:entry.text.slice(offset),accent:index===accentIndex&&section.accent!=='none'&&!!section.accentText.trim()})
+  }
+  return groups.filter(g=>g.blocks.length||g.layer.visual||!section.entries.length)
 }
 
 export function paginateDraft(draft: JournalDraft, demo = false, bounds?: ReadonlyMap<string, ArtBounds>): JournalPage[] {
@@ -308,32 +339,35 @@ export function paginateDraft(draft: JournalDraft, demo = false, bounds?: Readon
 
   for (const [index, section] of draft.sections.entries()) {
     const isLast = index === draft.sections.length - 1
-    const placement = draft.placements?.[chapterArtId(section.id)]
-    const accentIndex = Math.max(0, Math.min(section.accentAfter, section.entries.length - 1))
-    let piece: Piece = {
-      section, part: 0, variant: index, placement, bounds: bounds?.get(section.id),
-      visual: placement?.hidden ? undefined : section.visual,
-      note: draft.placements?.[JSON.stringify(['story-note', section.id])]?.hidden ? undefined : section.note?.trim().replace(/\s*\n\s*/g, ' '),
-      closing: isLast && !draft.placements?.[JSON.stringify(['closing'])]?.hidden ? draft.closingNote.trim().replace(/\s*\n\s*/g, ' ') : '',
-      blocks: section.entries.map((entry, position) => ({
-        entry, offset: 0, text: entry.text,
-        accent: position === accentIndex && section.accent !== 'none' && Boolean(section.accentText.trim()),
-      })),
-    }
-    for (;;) {
-      const compact = compose(piece, 0, measure)
-      const size = compact.height + closingSize(piece.closing)
-      if (pending.length && used + dimensions(0).sectionGap + size > bodyHeight) flush()
-      const split = size > bodyHeight && piece.blocks.length ? splitPiece(piece, compact, measure) : undefined
-      if (!split) {
-        used += (pending.length ? dimensions(0).sectionGap : 0) + size
-        pending.push(piece)
-        break
+    const groups=fragments(section)
+    let partNumber=0
+    for(const [groupIndex,{layer,blocks}] of groups.entries()){
+      if(groupIndex)flush()
+      const final=groupIndex===groups.length-1
+      const placement = draft.placements?.[chapterArtId(layer.id)]
+      let piece: Piece = {
+        section, part: partNumber, layer, variant: index+groupIndex, placement, bounds: bounds?.get(layer.id),
+        visual: placement?.hidden ? undefined : layer.visual,
+        note: !final||draft.placements?.[JSON.stringify(['story-note', section.id])]?.hidden ? undefined : section.note?.trim().replace(/\s*\n\s*/g, ' '),
+        closing: final&&isLast && !draft.placements?.[JSON.stringify(['closing'])]?.hidden ? draft.closingNote.trim().replace(/\s*\n\s*/g, ' ') : '',
+        blocks,
       }
-      const [opening, rest] = split
-      pending.push(opening)
-      flush()
-      piece = rest
+      for (;;) {
+        const compact = compose(piece, 0, measure)
+        const size = compact.height + closingSize(piece.closing)
+        if (pending.length && used + dimensions(0).sectionGap + size > bodyHeight) flush()
+        const split = size > bodyHeight && piece.blocks.length ? splitPiece(piece, compact, measure) : undefined
+        if (!split) {
+          used += (pending.length ? dimensions(0).sectionGap : 0) + size
+          pending.push(piece)
+          break
+        }
+        const [opening, rest] = split
+        pending.push(opening)
+        flush()
+        piece = rest
+      }
+      partNumber=piece.part+1
     }
   }
   flush()

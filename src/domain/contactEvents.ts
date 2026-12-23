@@ -3,6 +3,24 @@ import { isSystemMessage } from './editorialMessages'
 import type { Contact, Message } from './types'
 
 export type DateRange = { start: string; end: string }
+/** A private task snapshot. The reader selects the friend's enabled memories. */
+export type PortraitHint = {
+  kind: string
+  subject: 'self' | 'other' | 'both'
+  title: string
+  description: string
+  status: string
+  first: string
+  last: string
+  locked: boolean
+}
+
+// Never send the full archive object (evidence, names, source IDs or UI state).
+export function portraitPayload(memories?: readonly PortraitHint[]) {
+  if (!memories?.length) return {}
+  return { portraitMemories: memories.map(({ kind, subject, title, description, status, first, last, locked }) =>
+    ({ kind, subject, title, description, status, first, last, locked })) }
+}
 export type ContactEventCategory = 'plan' | 'deep_talk' | 'favor' | 'ordinary'
 export type ContactEventStatus = 'discussed' | 'postponed' | 'happened' | 'unclear'
 export type ContactEvent = {
@@ -36,32 +54,117 @@ function isEvent(value: unknown): value is ContactEvent {
     value.sourceIds.every(id => typeof id === 'string' && !!id)
 }
 
-const storageKey = (contactId: string) => 'wejourney.contact-events.v2.' + contactId
+const storageKey = (contactId: string, version = 3) => 'wejourney.contact-events.v' + version + '.' + contactId
+const historyLimit = 16
+const historySizeLimit = 180_000
+
+function readAnalysis(value: unknown): ContactAnalysis | undefined {
+  if (!object(value) || typeof value.fingerprint !== 'string' || !object(value.range) ||
+    typeof value.range.start !== 'string' || !dayPattern.test(value.range.start) ||
+    typeof value.range.end !== 'string' || !dayPattern.test(value.range.end) || value.range.start > value.range.end ||
+    !Array.isArray(value.events) || !value.events.every(isEvent)) return undefined
+  const events = value.events.map(({ id, title, summary, category, status, sourceIds }) =>
+    ({ id, title, summary, category, status, sourceIds: [...new Set(sourceIds)] }))
+  return { range: { start: value.range.start, end: value.range.end }, fingerprint: value.fingerprint, events,
+    ...(typeof value.eventLimit === 'number' && Number.isSafeInteger(value.eventLimit) && value.eventLimit > 0
+      ? { eventLimit: value.eventLimit } : {}) }
+}
+
+function savedValue(key: string): unknown {
+  try { return JSON.parse(localStorage.getItem(key) ?? 'null') } catch { return undefined }
+}
+
+/** Saved selections, newest first. The latest record also powers the legacy read API. */
+export function readContactAnalyses(contactId: string): ContactAnalysis[] {
+  const value = savedValue(storageKey(contactId))
+  if (Array.isArray(value)) {
+    const records = value.slice(0, historyLimit).flatMap(item => readAnalysis(item) ?? [])
+    if (records.length) return records
+  }
+  const previous = readAnalysis(savedValue(storageKey(contactId, 2))) ?? readAnalysis(savedValue(storageKey(contactId, 1)))
+  return previous ? [previous] : []
+}
 
 export function readContactAnalysis(contactId: string): ContactAnalysis | undefined {
-  try {
-    const raw = localStorage.getItem(storageKey(contactId))
-    if (!raw) return undefined
-    const value: unknown = JSON.parse(raw)
-    if (!object(value) || typeof value.fingerprint !== 'string' || !object(value.range) ||
-      typeof value.range.start !== 'string' || !dayPattern.test(value.range.start) ||
-      typeof value.range.end !== 'string' || !dayPattern.test(value.range.end) ||
-      !Array.isArray(value.events) || !value.events.every(isEvent)) return undefined
-    return { range: { start: value.range.start, end: value.range.end }, fingerprint: value.fingerprint, events: value.events,
-      ...(typeof value.eventLimit === 'number' && Number.isSafeInteger(value.eventLimit) && value.eventLimit > 0
-        ? { eventLimit: value.eventLimit } : {}) }
-  } catch {
-    return undefined
-  }
+  return readContactAnalyses(contactId)[0]
+}
+
+export function contactAnalysisRangeKey({ start, end }: DateRange) {
+  return start + '/' + end
 }
 
 export function saveContactAnalysis(contactId: string, result: ContactAnalysis) {
-  try {
-    localStorage.setItem(storageKey(contactId), JSON.stringify(result))
-    return true
-  } catch {
-    return false
+  const latest = readAnalysis(result)
+  if (!latest) return false
+  const key = storageKey(contactId)
+  const range = contactAnalysisRangeKey(latest.range)
+  const history = [latest, ...readContactAnalyses(contactId).filter(entry =>
+    contactAnalysisRangeKey(entry.range) !== range || entry.fingerprint !== latest.fingerprint ||
+    entry.eventLimit !== latest.eventLimit)]
+    .slice(0, historyLimit)
+  // Images and messages are intentionally left in their existing stores.
+  // Cap per-contact history and preserve the recent selections when quota is tight.
+  while (history.length) {
+    const serialized = JSON.stringify(history)
+    if (serialized.length <= historySizeLimit) {
+      try {
+        localStorage.setItem(key, serialized)
+        for (const version of [1, 2]) {
+          try { localStorage.removeItem(storageKey(contactId, version)) } catch { /* Read-only legacy storage. */ }
+        }
+        return true
+      } catch { /* Retry once fewer old records need space. */ }
+    }
+    history.pop()
   }
+  return false
+}
+
+export function findContactAnalysis(contactId: string, range: DateRange, messages: Message[], eventLimit?: number) {
+  const fingerprint = analysisFingerprint(messages)
+  const key = contactAnalysisRangeKey(range)
+  return readContactAnalyses(contactId).find(saved =>
+    contactAnalysisRangeKey(saved.range) === key && saved.fingerprint === fingerprint &&
+    (eventLimit === undefined || saved.eventLimit === eventLimit))
+}
+
+/** Group stable event IDs or identical citation sets without joining stories that merely share one quote. */
+export function indexContactEvents(records: readonly (readonly ContactEvent[])[]) {
+  const groups: { event: ContactEvent; ids: Set<string>; citationKeys: Set<string> }[] = []
+  for (const events of records) {
+    for (const event of events) {
+      const key = JSON.stringify([...new Set(event.sourceIds)].sort())
+      const matching = groups.filter(group => group.ids.has(event.id) || group.citationKeys.has(key))
+      const group = matching[0]
+      if (!group) {
+        groups.push({ event, ids: new Set([event.id]), citationKeys: new Set([key]) })
+        continue
+      }
+      group.ids.add(event.id)
+      group.citationKeys.add(key)
+      for (const duplicate of matching.slice(1)) {
+        duplicate.ids.forEach(id => group.ids.add(id))
+        duplicate.citationKeys.forEach(citations => group.citationKeys.add(citations))
+        groups.splice(groups.indexOf(duplicate), 1)
+      }
+    }
+  }
+  return groups.map(({ event, ids }) => ({
+    event: { ...event, sourceIds: [...new Set(event.sourceIds)] },
+    aliases: [...ids],
+  }))
+}
+
+// Include past event IDs so a renamed or rediscovered story is shown as already in the book.
+export function collectedEventIds(contactId: string, chapters: readonly { eventIds?: readonly string[] }[],
+  candidates: readonly ContactEvent[]) {
+  const collected = new Set(chapters.flatMap(section => section.eventIds ?? []))
+  if (!collected.size || !candidates.length) return collected
+  const history = readContactAnalyses(contactId)
+  for (const { aliases } of indexContactEvents([candidates, ...history.map(item => item.events)])) {
+    if (aliases.some(id => collected.has(id))) aliases.forEach(id => collected.add(id))
+  }
+  return collected
 }
 
 export function analysisMessages(messages: Message[], range: DateRange) {
@@ -126,13 +229,14 @@ export function journalEvidence(messages: Message[], cited: ReadonlySet<string>)
 }
 
 export async function requestContactAnalysis(
-  contact: Contact, messages: Message[], range: DateRange, signal: AbortSignal,
+  contact: Contact, messages: Message[], range: DateRange, signal: AbortSignal, portraitMemories?: readonly PortraitHint[],
 ): Promise<ContactAnalysis> {
   if (!messages.length) throw new AnalysisError('所选日期没有可分析的聊天，请换一段时间。', 400)
   const response = await fetch('/api/contact-events', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contact: { id: contact.id, name: contact.name }, messages: messagePayload(messages) }),
+    body: JSON.stringify({ contact: { id: contact.id, name: contact.name }, messages: messagePayload(messages),
+      ...portraitPayload(portraitMemories) }),
     signal,
   }).catch((error: unknown) => {
     if (signal.aborted) throw error

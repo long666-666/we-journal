@@ -7,12 +7,18 @@ import { topicKeywordsMiddleware } from './server/topicKeywords.mjs';
 import { imageModelMiddleware } from './server/imageModel.mjs';
 import { storyVisualJobsMiddleware, startStoryVisualJobs } from './server/storyVisualJobs.mjs';
 import { generationSettingsMiddleware } from './server/generationSettings.mjs';
+import { researchModelMiddleware } from './server/researchModel.mjs';
+import { researchLiteratureMiddleware } from './server/researchLiterature.mjs';
+import { portraitModelMiddleware } from './server/portraitModel.mjs';
 
 function registerModelEndpoints(server) {
   startJournalJobs();
   startStoryVisualJobs();
   server.middlewares.use(modelSettingsMiddleware);
   server.middlewares.use(generationSettingsMiddleware);
+  server.middlewares.use(researchModelMiddleware);
+  server.middlewares.use(researchLiteratureMiddleware);
+  server.middlewares.use(portraitModelMiddleware);
   server.middlewares.use(journalJobsMiddleware);
   server.middlewares.use(storyVisualJobsMiddleware);
   server.middlewares.use(journalModelMiddleware);

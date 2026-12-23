@@ -1,9 +1,11 @@
-import { AnalysisError, messagePayload, type ContactEvent, type DateRange } from './contactEvents'
+import { AnalysisError, messagePayload, portraitPayload, type ContactEvent, type DateRange, type PortraitHint } from './contactEvents'
 import type { Contact, Message } from './types'
+
+export type JournalSelection = { eventId: string; mode: 'image' | 'text'; title?: string }
 
 export type JournalJob = {
   id: string
-  status: 'uploading' | 'queued' | 'running' | 'completed' | 'partial' | 'failed' | 'cancelled'
+  status: 'uploading' | 'queued' | 'running' | 'awaiting_selection' | 'completed' | 'partial' | 'failed' | 'cancelled'
   contact: { id: string; name: string }
   range: DateRange
   phase?: string | null
@@ -11,10 +13,16 @@ export type JournalJob = {
   total?: number
   received: number
   expectedMessages?: number | null
+  review?: boolean
+  maxEvents?: number
+  candidateLimit?: number
+  candidateCount?: number
+  /** Only returned by the job detail while the selection is open. */
+  candidates?: ContactEvent[]
   error?: string | null
   createdAt?: string
   updatedAt?: string
-  result?: { draft: unknown; events: ContactEvent[]; eventLimit?: number } | null
+  result?: { draft: unknown; events: ContactEvent[]; eventLimit?: number; selection?: JournalSelection[] } | null
 }
 
 export type JournalJobOptions = { fingerprint: string; direction: string; workflow: string | null }
@@ -51,6 +59,9 @@ async function request<T>(path: string, signal: AbortSignal, method = 'GET', bod
   }
   const value = await response.json().catch(() => null)
   signal.throwIfAborted()
+  if (response.status === 404 && path === '/review') {
+    throw new AnalysisError('当前本地服务还不支持选材清单，请重启新版 wejourney 后重试。', 404)
+  }
   if (response.status === 404 && !path.startsWith('/')) {
     throw new AnalysisError('当前服务未加载后台生成接口。请重启 wejourney 后刷新。', 404)
   }
@@ -66,8 +77,19 @@ export const listJournalJobs = (contactId: string | undefined, signal: AbortSign
 export const readJournalJob = (id: string, signal: AbortSignal) =>
   request<JournalJob>('/' + id, signal)
 
-export const createJournalJob = (contact: Contact, range: DateRange, expectedMessages: number, signal: AbortSignal) =>
-  request<JournalJob>('', signal, 'POST', JSON.stringify({ contact: { id: contact.id, name: contact.name }, range, expectedMessages }))
+export const createJournalJob = (contact: Contact, range: DateRange, expectedMessages: number, signal: AbortSignal,
+  portraitMemories?: readonly PortraitHint[], review = false, reuseEvents?: readonly ContactEvent[]) =>
+  // A dedicated route prevents older servers silently writing an entire book.
+  request<JournalJob>(review ? '/review' : '', signal, 'POST', JSON.stringify({
+    contact: { id: contact.id, name: contact.name }, range, expectedMessages, ...portraitPayload(portraitMemories),
+    ...(review === true && reuseEvents?.length ? {
+      reuseEvents: reuseEvents.map(({ id, title, summary, category, status, sourceIds }) =>
+        ({ id, title, summary, category, status, sourceIds })),
+    } : {}),
+  }))
+
+export const confirmJournalSelection = (id: string, selection: readonly JournalSelection[], signal: AbortSignal) =>
+  request<JournalJob>('/' + id + '/confirm', signal, 'POST', JSON.stringify({ selection }))
 
 export const changeJournalJob = (id: string, action: 'retry' | 'cancel', signal: AbortSignal) =>
   request<JournalJob>('/' + id + '/' + action, signal, 'POST', '{}')
@@ -110,6 +132,7 @@ export function journalJobLabel(job: JournalJob) {
     case 'uploading': return job.expectedMessages == null ? `已准备 ${job.received.toLocaleString('zh-CN')} 条聊天` :
       `准备聊天 ${job.received.toLocaleString('zh-CN')} / ${job.expectedMessages.toLocaleString('zh-CN')} 条`
     case 'queued': return '已排队，等待后台处理'
+    case 'awaiting_selection': return `已找到 ${job.candidateCount ?? job.candidates?.length ?? 0} 件候选故事，等待选择`
     case 'running': return job.total ? `${phase} ${job.completed ?? 0} / ${job.total}` : phase
     case 'completed': return '文字初稿已完成'
     case 'partial': return '任务中断，已保存处理进度'

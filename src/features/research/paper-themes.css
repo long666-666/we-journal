@@ -1,0 +1,141 @@
+/* Both the content and its offscreen measuring copy inherit the palette.
+   Theme options use the same variables for the miniature paper samples. */
+.rp-theme-love {
+  --rp-rose:#df718a; --rp-blue:#7295bf; --rp-gold:#e4a05e;
+  --rp-ink:#433836; --rp-muted:#75685f; --rp-faint:#ebe2d9;
+  --rp-paper:#fffefa; --rp-tint:#fef2f2; --rp-accent:#b64662;
+  --rp-letter:#fff3e9;
+}
+.rp-theme-classic {
+  --rp-rose:#972d35; --rp-blue:#424950; --rp-gold:#b98c4e;
+  --rp-ink:#262423; --rp-muted:#645f59; --rp-faint:#e0ddd8;
+  --rp-paper:#fffffd; --rp-tint:#f7f3ef; --rp-accent:#80222a;
+}
+.rp-theme-science {
+  --rp-rose:#1666ac; --rp-blue:#139d9c; --rp-gold:#e29937;
+  --rp-ink:#192d40; --rp-muted:#4e697f; --rp-faint:#dce6ee;
+  --rp-paper:#fff; --rp-tint:#eef6fb; --rp-accent:#175f98;
+}
+.rp-theme-editorial {
+  --rp-rose:#547d69; --rp-blue:#d78657; --rp-gold:#dfb44e;
+  --rp-ink:#303d35; --rp-muted:#697266; --rp-faint:#e0e4d8;
+  --rp-paper:#fbfbf3; --rp-tint:#eff2e8; --rp-accent:#426c55;
+}
+.rp-theme-archive {
+  --rp-rose:#ac5532; --rp-blue:#5f796e; --rp-gold:#c59043;
+  --rp-ink:#443629; --rp-muted:#786047; --rp-faint:#e3d2b6;
+  --rp-paper:#fcf5e4; --rp-tint:#f4ead6; --rp-accent:#934329;
+}
+.rp-theme-gaming {
+  --rp-rose:#644ac5; --rp-blue:#009881; --rp-gold:#eb8447;
+  --rp-ink:#20213e; --rp-muted:#5a607a; --rp-faint:#e1e1f1;
+  --rp-paper:#fefeff; --rp-tint:#f1f0fd; --rp-accent:#5137b6;
+}
+
+.rp-pages[class*="rp-theme-"] {
+  --rp-sans:Inter,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  --rp-mono:Consolas,"SFMono-Regular","Courier New",monospace;
+  --rp-secondary:color-mix(in srgb,var(--rp-blue) 75%,var(--rp-ink));
+  --rp-edge:color-mix(in srgb,var(--rp-ink) 35%,var(--rp-faint));
+  color:var(--rp-ink);
+}
+.rp-pages[class*="rp-theme-"] .rp-sheet { background-color:var(--rp-paper); }
+.rp-pages[class*="rp-theme-"] :is(.rp-heading,.rp-headline,.rp-notes h4,.rp-references h4,.rp-table caption b,.rp-figures figcaption b,.rp-timeline header b) { color:var(--rp-ink); }
+.rp-pages[class*="rp-theme-"] :is(.rp-running,.rp-sheet>footer,.rp-coverage,.rp-title>p,.rp-totals dt,.rp-totals small,.rp-table caption,.rp-figures figcaption,.rp-quotes small,.rp-quote-meta,.rp-notes,.rp-references,.rp-reference p,.rp-origin,.rp-doi,.rp-timeline time,.rp-timeline header span,.rp-timeline p) { color:var(--rp-muted); }
+.rp-pages[class*="rp-theme-"] :is(.rp-case-title,.rp-abstract b,.rp-cite,.rp-coverage b,.rp-title .rp-byline,.rp-heading i,.rp-sheet>footer i,.rp-running span:first-child,.rp-totals div:nth-child(2) dd,.rp-insight b,.rp-evidence-link,.rp-reference>b,.rp-timeline p b,.rp-timeline li b) { color:var(--rp-accent); }
+.rp-pages[class*="rp-theme-"] :is(.rp-totals div:nth-child(3) dd,.rp-timeline .rp-other b) { color:var(--rp-secondary); }
+.rp-pages[class*="rp-theme-"] .rp-totals div:nth-child(4) dd { color:color-mix(in srgb,var(--rp-gold) 66%,var(--rp-ink)); }
+.rp-pages[class*="rp-theme-"] :is(.rp-running,.rp-notes,.rp-origin,.rp-abstract,.rp-totals div,.rp-timeline,.rp-timeline p) { border-color:var(--rp-faint); }
+.rp-pages[class*="rp-theme-"] .rp-sheet>footer i { border-color:color-mix(in srgb,var(--rp-rose) 50%,var(--rp-faint)); }
+.rp-pages[class*="rp-theme-"] .rp-totals div { background-color:var(--rp-paper); }
+.rp-pages[class*="rp-theme-"] .rp-table { border-color:var(--rp-edge); }
+.rp-pages[class*="rp-theme-"] .rp-table thead th { border-color:var(--rp-edge); }
+.rp-pages[class*="rp-theme-"] .rp-table tbody tr:nth-child(even) { background:color-mix(in srgb,var(--rp-paper) 50%,var(--rp-tint)); }
+.rp-pages[class*="rp-theme-"] .rp-letter { background-color:var(--rp-letter,var(--rp-tint)); }
+.rp-pages[class*="rp-theme-"] :is(.rp-insight,.rp-quotes blockquote) { background:var(--rp-tint); border-color:var(--rp-rose); }
+.rp-pages[class*="rp-theme-"] .rp-quotes blockquote:nth-child(even) { background:color-mix(in srgb,var(--rp-blue) 8%,var(--rp-paper)); border-color:var(--rp-blue); }
+.rp-pages[class*="rp-theme-"] .rp-timeline { background:var(--rp-tint); }
+.rp-pages[class*="rp-theme-"] .rp-timeline li button::before { background:var(--rp-rose); outline-color:var(--rp-tint); }
+.rp-pages[class*="rp-theme-"] .rp-timeline li .rp-other::before { background:var(--rp-blue); }
+.rp-pages[class*="rp-theme-"] .rp-timeline li .rp-anchor::before { box-shadow:0 0 0 .26cqw var(--rp-tint),0 0 0 .4cqw var(--rp-accent); }
+.rp-pages[class*="rp-theme-"] .rp-timeline li:not(:last-child)::after { background:var(--rp-faint); }
+.rp-pages[class*="rp-theme-"] .rp-timeline li button:is(:hover,:focus-visible) { background:var(--rp-faint); }
+.rp-pages[class*="rp-theme-"] :is(.rp-reference a,.rp-evidence-link) { text-decoration-color:var(--rp-edge); }
+
+/* Legacy figures have explicit SVG paint attributes. Scope these remaps to
+   known presentation attributes so semantic fills from new plots stay intact. */
+.rp-pages[class*="rp-theme-"] .rp-figures svg text:not([fill]) { fill:var(--rp-ink); }
+.rp-pages[class*="rp-theme-"] .rp-figures svg :is([fill="#766c66"],[fill="#736961"],[fill="#796f64"]) { fill:var(--rp-muted); }
+.rp-pages[class*="rp-theme-"] .rp-figures svg [fill="#d96380"] { fill:var(--rp-rose); }
+.rp-pages[class*="rp-theme-"] .rp-figures svg [fill="#6586b8"] { fill:var(--rp-blue); }
+.rp-pages[class*="rp-theme-"] .rp-figures svg :is([fill="#db9857"],[fill="#e7a35f"]) { fill:var(--rp-gold); }
+.rp-pages[class*="rp-theme-"] .rp-figures svg [stroke="#d96380"] { stroke:var(--rp-rose); }
+.rp-pages[class*="rp-theme-"] .rp-figures svg [stroke="#6586b8"] { stroke:var(--rp-blue); }
+.rp-pages[class*="rp-theme-"] .rp-figures svg :is([stroke="#e9e3da"],[stroke="#e9e3dc"]) { stroke:var(--rp-faint); }
+
+/* Each edition uses the same sheet geometry. Rules, running heads and number
+   styles are typographic details that remain present on exported pages. */
+.rp-pages.rp-theme-classic .rp-running { border-bottom-color:var(--rp-ink); box-shadow:0 .28cqw var(--rp-paper),0 .37cqw var(--rp-ink); }
+.rp-pages.rp-theme-classic .rp-running span:first-child,.rp-theme-browser .rp-theme-classic .rp-theme-proof b { font-style:normal; font-weight:700; letter-spacing:.06em; }
+.rp-pages.rp-theme-classic .rp-headline { font-weight:800; }
+.rp-pages.rp-theme-classic .rp-sheet>footer i { border:0; font-style:normal; font-weight:700; }
+.rp-pages:is(.rp-theme-classic,.rp-theme-gaming,.rp-theme-archive) :is(.rp-totals div,.rp-letter) { border-radius:0; }
+.rp-pages.rp-theme-classic .rp-totals div { border-inline-color:transparent; border-block-color:var(--rp-edge); }
+.rp-pages.rp-theme-science .rp-running,.rp-pages.rp-theme-gaming .rp-running { border-bottom-color:var(--rp-rose); box-shadow:0 .13cqw var(--rp-rose); }
+.rp-pages:is(.rp-theme-science,.rp-theme-gaming) :is(.rp-headline,.rp-heading,.rp-heading i,.rp-totals,.rp-table,.rp-running span:first-child,.rp-sheet>footer i),.rp-theme-browser :is(.rp-theme-gaming,.rp-theme-science) .rp-theme-proof b { font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; font-style:normal; font-weight:650; }
+.rp-pages.rp-theme-science .rp-totals div { border-radius:.28cqw; background:var(--rp-tint); border-color:transparent; }
+.rp-pages.rp-theme-science .rp-sheet>footer i { background:var(--rp-tint); border:0; border-radius:.25cqw; }
+.rp-pages.rp-theme-science .rp-table thead { background:var(--rp-tint); }
+.rp-pages.rp-theme-editorial .rp-title { text-align:left; }
+.rp-pages.rp-theme-editorial .rp-headline { font-weight:500; letter-spacing:.055em; }
+.rp-pages.rp-theme-editorial .rp-heading i { color:var(--rp-secondary); }
+.rp-pages.rp-theme-editorial .rp-totals div { border-color:transparent; background:var(--rp-tint); }
+.rp-pages.rp-theme-editorial .rp-running { border-bottom-style:dashed; }
+.rp-pages.rp-theme-editorial .rp-sheet>footer i { border:none; background:var(--rp-tint); }
+.rp-pages.rp-theme-archive .rp-sheet,.rp-theme-archive .rp-theme-proof { background-image:linear-gradient(104deg,#8c4c1610,transparent 27%,transparent 85%,#9154180a); }
+.rp-pages.rp-theme-archive .rp-running,.rp-pages.rp-theme-archive .rp-abstract { border-color:var(--rp-edge); border-block-style:dashed; }
+.rp-pages.rp-theme-archive .rp-running span:first-child,.rp-pages.rp-theme-archive .rp-sheet>footer i,.rp-theme-browser .rp-theme-archive .rp-theme-proof b { font-family:Consolas,monospace; font-style:normal; letter-spacing:.04em; }
+.rp-pages.rp-theme-archive .rp-sheet>footer i { transform:rotate(-5deg); border-radius:.28cqw; border-color:var(--rp-rose); }
+.rp-pages.rp-theme-archive .rp-letter { box-shadow:inset .31cqw 0 var(--rp-gold); }
+.rp-pages.rp-theme-gaming .rp-sheet,.rp-theme-gaming .rp-theme-proof { background-image:linear-gradient(90deg,var(--rp-rose) 0 78%,var(--rp-blue) 78%); background-size:100% .38cqw; background-position:top; background-repeat:no-repeat; }
+.rp-pages.rp-theme-gaming .rp-heading i { color:var(--rp-accent); font-style:italic; font-weight:800; }
+.rp-pages.rp-theme-gaming .rp-totals div { border-color:transparent; box-shadow:inset 0 -.28cqw var(--rp-rose); background:var(--rp-tint); }
+.rp-pages.rp-theme-gaming .rp-totals div:nth-child(even) { box-shadow:inset 0 -.28cqw var(--rp-blue); }
+.rp-pages.rp-theme-gaming .rp-sheet>footer i { background:var(--rp-ink); color:var(--rp-paper); border:none; border-radius:0; }
+
+.rp-controls .rp-theme-picker {
+  display:inline-flex; align-items:center; gap:8px; font-size:13px; min-height:38px;
+  padding:6px 10px; white-space:nowrap; border:1px solid #e3dcd3; border-radius:9px; color:#4d433b; background:#fff;
+}
+.rp-controls .rp-theme-picker:hover:not(:disabled) { background:#faf8f4; border-color:#cbbfb2; }
+.rp-theme-picker>span { display:flex; align-items:center; }
+.rp-theme-picker i { width:13px; height:13px; border-radius:50%; box-shadow:0 0 0 1px #fff; background:var(--rp-rose); }
+.rp-theme-picker i+i { margin-left:-4px; background:var(--rp-blue); }
+.rp-theme-picker i:last-child { background:var(--rp-gold); }
+.rp-theme-browser { width:min(536px,94vw); max-width:none; max-height:92dvh; padding:0; margin:auto; border:1px solid #e8dfd4; border-radius:17px; color:#3c342e; background:#fffefa; box-shadow:0 22px 72px #211b1638; }
+.rp-theme-browser::backdrop { background:#251e183d; }
+.rp-theme-browser>div { padding:20px; }
+.rp-theme-browser header { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; }
+.rp-theme-browser header h3 { font:650 22px/1.3 var(--book-serif,serif); margin:0; }
+.rp-theme-browser header button { display:grid; place-items:center; padding:6px; background:transparent; border:0; border-radius:50%; }
+.rp-theme-browser header button:hover { background:#f3eee7; }
+.rp-theme-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.rp-theme-options button { padding:5px; color:#4a413a; background:#fff; border:1px solid #e6ded3; border-radius:10px; min-width:0; }
+.rp-theme-options button:hover { border-color:#a9907c; }
+.rp-theme-options button[aria-pressed=true] { box-shadow:0 0 0 1px var(--rp-rose); border-color:var(--rp-rose); }
+.rp-theme-options button:focus-visible { outline:2px solid var(--rp-accent); outline-offset:3px; }
+.rp-theme-options button>span:last-child { display:flex; align-items:center; justify-content:space-between; padding:7px 5px 3px; font-size:13px; }
+.rp-theme-options button[aria-pressed=true]>span:last-child { color:var(--rp-accent); font-weight:600; }
+.rp-theme-options .rp-theme-proof { display:grid; gap:8px; padding:11px; border-radius:6px; color:var(--rp-ink); background-color:var(--rp-paper); border:1px solid var(--rp-faint); text-align:left; }
+.rp-theme-options .rp-theme-proof b { color:var(--rp-accent); font:italic 600 14px/1.3 Georgia,serif; }
+.rp-theme-gaming .rp-theme-proof { background-size:100% 2px; }
+.rp-theme-options .rp-proof-lines { height:16px; opacity:.34; background:linear-gradient(to right,transparent 46%,var(--rp-paper) 46% 53%,transparent 53%),repeating-linear-gradient(to bottom,var(--rp-muted) 0 1px,transparent 1px 5px); }
+.rp-theme-options .rp-theme-proof svg { display:block; width:100%; height:auto; }
+.rp-theme-browser p { margin:16px 0 0; color:#73665b; font-size:13px; line-height:1.55; }
+@media (max-width:535px) {
+  .rp-controls .rp-theme-picker { min-height:33px; font-size:12px; gap:5px; padding:5px 7px; }
+  .rp-theme-browser>div { padding:15px; }
+  .rp-theme-options { grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px; }
+  .rp-theme-options .rp-theme-proof { padding:9px; }
+  .rp-theme-options .rp-theme-proof b { font-size:13px; }
+}

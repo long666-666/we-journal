@@ -1,0 +1,27 @@
+.background-dialog { color: var(--text); background: var(--bg); width: min(465px, calc(100% - 24px)); max-height: 92dvh; padding: clamp(16px, 3vw, 26px); box-shadow: 0 18px 64px #40280823; }
+.background-dialog::backdrop { background: #3d2d205a; backdrop-filter: blur(3px); }
+.background-dialog :is(header,footer,h2), .background-meta, .background-library > div, .background-profile { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.background-dialog header, .background-profile { justify-content: space-between; }
+.background-dialog h2 { margin: 0; font: 700 1.5rem/1.35 var(--book-serif); }
+.background-dialog h2 svg, .background-meta b { color: var(--accent-ink); }
+.background-dialog p, .background-dialog small, .background-meta span, .background-profile span { font-size: .88rem; color: var(--muted); line-height: 1.65; }
+.background-dialog p[role=alert] { color: #ab331b; }
+.background-dialog a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+.background-dialog fieldset { margin: 16px 0; min-width: 0; padding: 12px 16px 17px; background: white; border: 1px solid var(--line); border-radius: 12px; }
+.background-dialog legend { padding: 0 6px; font-weight: 650; overflow-wrap: anywhere; max-width: 100%; }
+.background-options { margin: 10px 0 0; padding: 3px; background: var(--surface); border-radius: 9px; display: grid; grid-template-columns: 1.1fr 1fr 1fr 1.35fr; }
+.background-options button { border-radius: 7px; padding: 8px 2px; border: 0; background: transparent; font-size: .92rem; }
+.background-options button[aria-pressed=true] { color: var(--accent-ink); background: white; box-shadow: 0 1px 4px #56361f22; font-weight: 650; }
+.background-options button:hover { color: var(--accent); }
+.background-dialog small { margin-top: 10px; display: block; }
+.background-dialog footer { justify-content: flex-end; padding-top: 4px; }
+.background-library > div select { max-width: 100%; min-width: min(200px, 100%); }
+.background-profile { padding: 13px 18px; margin: 0 0 16px; }
+.background-profile strong { margin-right: 16px; }
+.background-profile .button { min-height: 34px; }
+@media(max-width: 620px) {
+  .journal-toolbar { flex-wrap: wrap; }
+  .journal-toolbar h1 { max-width: 100%; }
+  .journal-toolbar .journal-toolbar__controls { flex-wrap: wrap; }
+  .background-profile strong { display: block; }
+}

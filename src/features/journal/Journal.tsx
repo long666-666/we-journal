@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { formatDay } from '../../domain/archive'
-import { analysisFingerprint, analysisMessages, type ContactAnalysis } from '../../domain/contactEvents'
-import { changeJournalJob, createJournalJob, journalJobLabel, journalJobPending, listJournalJobs,
+import { analysisFingerprint, analysisMessages, collectedEventIds, findContactAnalysis, readGenerationEventLimit, type ContactAnalysis } from '../../domain/contactEvents'
+import { changeJournalJob, createJournalJob, confirmJournalSelection, type JournalSelection, journalJobLabel, journalJobPending, listJournalJobs,
   readJournalJob, readJournalJobOptions, saveJournalJobOptions, submitJournalMessages,
   type JournalJob, type JournalJobOptions } from '../../domain/journalJobs'
 import { changeStoryVisualJob, createStoryVisualJob, isVisualJobActive, listStoryVisualJobs, readVisualChapter,
-  visualJobStateLabel, visualStepLabels, type StoryVisualJob } from '../../domain/storyVisualJobs'
+  visualJobStateLabel, visualStepLabels, visualQueueSummary, type StoryVisualJob } from '../../domain/storyVisualJobs'
 import type { Contact, Message } from '../../domain/types'
 import { isJournalTheme, type JournalTheme } from '../../domain/journalTheme'
 import { setWorkflowStep, startWorkflow, updateWorkflow } from '../../domain/workflowLog'
@@ -23,10 +23,15 @@ import { exportJournalPage, type JournalImageRatio } from './shareImage'
 import { PaperCanvas, paperId, type PaperEditing, type PaperObject } from './PaperCanvas'
 import JournalDesign, { prepareImage } from './JournalDesign'
 import { rebuildStoryVisual, runStoryVisual, skipVisualSteps } from './storyVisualWorkflow'
-import { readStoryVisuals, removeStoryVisual, saveStoryVisual, withoutStoredArtwork } from './storyVisualStorage'
+import { readStoryVisuals, releaseRemovedArt, saveStoryVisual, storeChangedArt, withoutStoredArtwork } from './storyVisualStorage'
+import { applyArtwork, assetKey, getIllustration, hydrateArt, illustrations, pageTarget, type ArtTarget } from './pageArt'
+import PageArtDialog from './PageArtDialog'
 import './journal.css'
+import StoryReview, { clearChoices } from './StoryReview'
 
 interface JournalProps {
+  onBackground: () => void
+  portraitDemo: boolean
   contact: Contact
   shelfBook?: ShelfBook
   characterContext: string
@@ -45,12 +50,7 @@ const accentLabels: Record<JournalAccent, string> = {
 
 type DraftRange = { start: string; end: string }
 function carryStoredVisuals(book: JournalDraft, current: JournalDraft): JournalDraft {
-  const currentSections = new Map(current.sections.map(section => [section.id, section]))
-  return { ...book, sections: book.sections.map(section => {
-    const live = currentSections.get(section.id)
-    return section.visualStored && !section.visual && live?.visualJobId === section.visualJobId && live?.visual
-      ? { ...section, visual: live.visual } : section
-  }) }
+  return hydrateArt(book,Object.fromEntries(illustrations(current).flatMap(a=>a.visual?[[assetKey(a),a.visual]]:[])))
 }
 
 const generationPresets = [
@@ -227,7 +227,7 @@ function StoryPage({ page, sourceLookup, sourcePage, onSources, onOpenChat, onCl
             <div className="journal-entries__flow">
               {art && visual && crop && <figure className="journal-entries__art"
                 data-object-placement={art.layout} data-art-kind={art.bounds.cutout ? 'sticker' : 'photo'} {...bind({
-                  id: chapterArtId(part.sectionId), label: '章节插画', sectionId: part.sectionId,
+                  id: chapterArtId(part.artId??part.sectionId), label: '章节插画', sectionId: part.sectionId,
                 }, frameStyle(art))}>
                 <div className="journal-photo">
                   <div className="journal-photo__crop">
@@ -338,17 +338,19 @@ interface EditorProps {
   visualNotice: string
   onGenerateVisual: (section: JournalSection, direction: string) => void
   onChooseVisual: (section: JournalSection, file: File) => void
+  onEditArt?:()=>void
 }
 
 function withoutEntry(section: JournalSection, index: number) {
   return {
     entries: section.entries.filter((_, position) => position !== index),
+    pageArt: section.pageArt?.filter(a=>a.entryId!==section.entries[index]?.id),
     accentAfter: Math.max(0, section.accentAfter - Number(index <= section.accentAfter)),
   }
 }
 
 function JournalEditor({ draft, characterContext, onChange, onDesignChange, selected, setSelected, selection, resetSelected, restoreDecorations,
-  visualBusy, visualNotice, onGenerateVisual, onChooseVisual }: EditorProps) {
+  visualBusy, visualNotice, onGenerateVisual, onChooseVisual,onEditArt }: EditorProps) {
   const section = draft.sections.find((item) => item.id === selected)
   const [visualDirection, setVisualDirection] = useState('')
   function updateSection(update: Partial<JournalSection>) {
@@ -375,6 +377,7 @@ function JournalEditor({ draft, characterContext, onChange, onDesignChange, sele
       <div className="journal-editor__canvas-info">
         <p>点选后可拖动或拉右下角缩放。松开插画后正文会重新排版。方向键微调，Delete 删除。</p>
         {selection && <div><strong>已选中 {selection.label}</strong>
+          {onEditArt&&<button type="button" disabled={visualBusy} onClick={onEditArt}>AI 修改插画</button>}
           {draft.placements?.[selection.id] && <button type="button" onClick={resetSelected}>重置位置</button>}
         </div>}
         {Object.values(draft.placements ?? {}).some((placement) => placement.hidden) &&
@@ -428,7 +431,7 @@ function JournalEditor({ draft, characterContext, onChange, onDesignChange, sele
                 <option value="left">插画靠左 · 文字环绕</option>
                 <option value="right">插画靠右 · 文字环绕</option>
               </select></label>
-              <button type="button" disabled={visualBusy} onClick={() => updateSection({ visual: undefined, visualStored: undefined, artCrop: undefined })}>移除本章视觉</button>
+              <button type="button" disabled={visualBusy} onClick={() => onChange(applyArtwork(draft,{sectionId:section.id,layerId:section.id,page:0,scene:section},{remove:true}))}>移除本章视觉</button>
             </>}
             {visualNotice && <p role="status">{visualNotice}</p>}
             <p><a href="#settings/workflow-log" target="_blank" rel="noopener">在新标签页查看后台日志</a></p>
@@ -463,8 +466,17 @@ function JournalEditor({ draft, characterContext, onChange, onDesignChange, sele
   )
 }
 
-function JournalReader({ contact, characterContext, shelfBook, messages, onOpenChat, demo = false, analysis, analysisBusy, eventId, onAnalysis }: JournalProps) {
+function JournalReader({ contact, characterContext, onBackground, shelfBook, messages, onOpenChat, demo = false, portraitDemo, analysis, analysisBusy, eventId, onAnalysis }: JournalProps) {
   const storageKey = journalKey(contact.id, demo)
+  async function getBackground() {
+    const [{ loadPortrait }, recall, art] = await Promise.all([import('../../domain/portraits'), import('../../domain/portrait/recall'), import('../../domain/portrait/characterArt')])
+    const [memories,reference] = await Promise.all([loadPortrait(contact.id, portraitDemo, messages),art.loadCharacterArt(contact.id,portraitDemo).catch(()=>undefined)])
+    return {
+      visual: (section: JournalSection) => recall.sceneContext(characterContext, memories, section),
+      reference: (section: JournalSection) => art.characterReference(reference,memories,characterContext,section),
+      writing: () => recall.writingHints(memories, selectedMessages, range.end, characterContext),
+    }
+  }
   const positionKey = storageKey + '.page'
   const [original] = useState(() => ({ ...createJournalDraft(contact, messages, demo), ...pendingJacket(storageKey) }))
   const [saved] = useState(() => readJournalDraft(contact.id, demo))
@@ -474,7 +486,8 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
       ? shelfBook.title : book.coverTitle
     return { ...book, coverTitle, jacket: book.jacket ?? shelfBook?.style }
   })
-  const bounds = useArtBounds(draft.sections)
+  const layers=useMemo(()=>illustrations(draft),[draft.sections])
+  const bounds = useArtBounds(layers)
   const [exportPage, setExportPage] = useState<number | null>(null)
   const [fontRevision, setFontRevision] = useState(0)
   const pages = useMemo(() => paginateDraft(draft, demo, bounds), [draft, demo, bounds, fontRevision])
@@ -491,11 +504,18 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [selection, setSelection] = useState<PaperObject | null>(null)
+  const [artTarget,setArtTarget]=useState<ArtTarget>()
   const [selectedSection, setSelectedSection] = useState('cover')
   const [hasDraft, setHasDraft] = useState(() => !!saved && hasEditedContent(saved))
   const [modelReady, setModelReady] = useState<boolean | null>(null)
   const [imageReady, setImageReady] = useState<boolean | null>(null)
   const [withVisuals, setWithVisuals] = useState(false)
+  const [reviewFirst,setReviewFirst]=useState(true)
+  const [reuse,setReuse]=useState(true)
+  const [eventLimit,setEventLimit]=useState<number>()
+  const [checkingReuse,setCheckingReuse]=useState(false)
+  const reuseCheck=useRef<AbortController|null>(null)
+  const [showReview,setShowReview]=useState(false)
   const [designDirection, setDesignDirection] = useState('')
   const [generating, setGenerating] = useState(false)
   const [generationProgress, setGenerationProgress] = useState('')
@@ -508,7 +528,7 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
   const [visualRetry, setVisualRetry] = useState(0)
   const visualRevision = useRef(0)
   const failedAttachments = useRef(new Set<string>())
-  const [artworkReady, setArtworkReady] = useState(() => !saved?.sections.some(section => section.visualStored))
+  const [artworkReady, setArtworkReady] = useState(() => !saved||!illustrations(saved).some(a => a.visualStored))
   const [draftRange, setDraftRange] = useState<DraftRange | null>(null)
   const [preset, setPreset] = useState<number | null>(analysis ? null : 90)
   const [generationError, setGenerationError] = useState('')
@@ -521,6 +541,7 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
   const autoApplyJob = useRef<string | null>(null)
   const jobOptions = useRef(new Map<string, JournalJobOptions>())
   const baseline = useRef(draft)
+  const storageRevision = useRef(saved?.updatedAt)
   const single = useSinglePage()
   const width = single ? 1 : 2
   const conversation = useMemo(() => messages.filter((message) => message.contactId === contact.id), [messages, contact.id])
@@ -533,23 +554,26 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
     range.start <= range.end && range.end <= dates.end)
   const selectedMessages = useMemo(() => validRange ? analysisMessages(conversation, range) : [],
     [conversation, range.start, range.end, validRange])
+  const priorAnalysis=useMemo(()=>{
+    if(!reviewFirst||!selectedMessages.length||!eventLimit)return
+    const previous=findContactAnalysis(contact.id,range,selectedMessages)
+    if(previous?.events.length&&previous.events.length<=Math.max(12,eventLimit*2))return previous
+  },[contact.id,range.start,range.end,selectedMessages,reviewFirst,eventLimit,analysis])
   const canRequestDraft = !demo && contact.kind === 'private' && conversation.length > 0
-  const activeVisualJob = visualJobs.find(isVisualJobActive)
+  const activeVisualJob = visualJobs.find(task => task.status === 'running') ?? visualJobs.find(isVisualJobActive)
   const shownVisualJob = activeVisualJob ?? visualJobs.find(task => task.status === 'partial' || task.status === 'failed' || task.status === 'cancelled') ?? visualJobs[0]
   const handledSections = new Set(visualJobs.flatMap(task => task.sections
     .filter(section => section.status !== 'skipped' && section.status !== 'cancelled').map(section => section.id)))
   const unillustrated = draft.sections.filter(section =>
-    !section.visual && !section.visualStored && !section.visualJobId && !handledSections.has(section.id) &&
+    !section.textOnly && !section.visual && !section.visualStored && !section.visualJobId && !handledSections.has(section.id) &&
     section.entries.some(entry => entry.text.trim()))
 
   useEffect(() => {
-    if (!saved?.sections.some(section => section.visualStored)) return
+    if (!saved||!illustrations(saved).some(a=>a.visualStored)) return
     let mounted = true
-    void readStoryVisuals(storageKey).then(assets => {
+    void readStoryVisuals(storageKey,saved).then(assets => {
       if (!mounted) return
-      setDraft(current => ({ ...current, sections: current.sections.map(section =>
-        section.visualStored && !section.visual && assets[section.id] ?
-          { ...section, visual: assets[section.id] } : section) }))
+      setDraft(current => hydrateArt(current,assets))
     }).catch(() => {
       if (mounted) setVisualError('暂时无法从浏览器读取已保存的配图。')
     }).finally(() => { if (mounted) setArtworkReady(true) })
@@ -579,8 +603,8 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
   }, [canRequestDraft, contact.id, visualRetry])
 
   useEffect(() => {
-    if (!artworkReady || editing || generating) return
-    const eligible = (section?: JournalSection) => section && !section.visual && !section.visualStored && !section.visualJobId
+    if (!artworkReady || editing || generating || artTarget) return
+    const eligible = (section?: JournalSection) => section && !section.textOnly && !section.visual && !section.visualStored && !section.visualJobId
     const waiting = new Set(draft.sections.filter(eligible).map(section => section.id))
     const task = visualJobs.find(item => item.sections.some(section =>
       section.status === 'completed' && waiting.has(section.id) && !failedAttachments.current.has(item.id + '/' + section.id)))
@@ -595,6 +619,7 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
         const stored = readJournalDraft(contact.id, demo) ?? draft
         const target = stored.sections.find(section => section.id === chapter.id)
         if (!eligible(target)) {
+          storageRevision.current = stored.updatedAt
           setDraft(current => carryStoredVisuals(stored, current))
           return
         }
@@ -614,7 +639,7 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
       }
     })()
     return () => controller.abort()
-  }, [artworkReady, editing, generating, visualJobs, draft, storageKey, contact.id, demo, visualRetry])
+  }, [artworkReady, editing, generating, visualJobs, draft, storageKey, contact.id, demo, visualRetry,artTarget])
 
   useEffect(() => {
     if (!canRequestDraft) return
@@ -668,7 +693,7 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
   }, [pendingJob, pollAgain])
 
   useEffect(() => {
-    if (job?.status === 'completed' && autoApplyJob.current === job.id && !editing && !generating) {
+    if (job?.status === 'completed' && autoApplyJob.current === job.id && !editing && !generating&&!artTarget) {
       autoApplyJob.current = null
       void applyJob(job)
     }
@@ -685,6 +710,7 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
 
   useEffect(() => {
     function stopPageRequests() {
+      reuseCheck.current?.abort()
       generationRequest.current?.abort()
       visualRequest.current?.abort()
     }
@@ -718,8 +744,8 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
   }
 
   function placePaperObject(object: PaperObject, placement: PaperPlacement) {
-    if (object.sectionId && object.id === chapterArtId(object.sectionId) && !placement.frame && !placement.hidden) {
-      const art = pages.flatMap(page => page.sections).find(part => part.sectionId === object.sectionId && part.art)?.art
+    if (object.sectionId && !placement.frame && !placement.hidden) {
+      const art = pages.flatMap(page => page.sections).find(part => part.artId&&chapterArtId(part.artId)===object.id&&part.art)?.art
       if (art) placement = { ...placement, frame: { x: art.x, y: art.y, width: art.width } }
     }
     setDraft((current) => ({
@@ -779,9 +805,17 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
   }
 
   function persistBook(book: JournalDraft) {
-    const durable = new Set(book.sections.filter(section => section.visualStored).map(section => section.id))
-    localStorage.setItem(storageKey, JSON.stringify({ ...withoutStoredArtwork(book, durable), updatedAt: Date.now() }))
+    const durable = new Set(illustrations(book).filter(a=>a.visualStored).map(a=>a.id))
+    const updatedAt = Math.max(Date.now(), (storageRevision.current ?? 0) + 1, (book.updatedAt ?? 0) + 1)
+    localStorage.setItem(storageKey, JSON.stringify({ ...withoutStoredArtwork(book, durable), updatedAt }))
+    storageRevision.current = updatedAt
     localStorage.removeItem(storageKey + '.jacket')
+  }
+
+  function checkBookRevision() {
+    if (readJournalDraft(contact.id, demo)?.updatedAt !== storageRevision.current) {
+      throw new Error('这本回忆册已在其他窗口更新。请刷新后重新编辑，以免覆盖新内容。')
+    }
   }
 
   async function save() {
@@ -792,21 +826,17 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
     }
     setSaving(true)
     try {
-      const before = new Map(baseline.current.sections.map(section => [section.id, section]))
-      await Promise.all(draft.sections.flatMap(section => section.visualStored && section.visual &&
-        section.visual !== before.get(section.id)?.visual ? [saveStoryVisual(storageKey, section.id, section.visual)] : []))
+      checkBookRevision()
+      await storeChangedArt(storageKey,baseline.current,draft)
+      checkBookRevision()
       persistBook(draft)
-      for (const previous of before.values()) {
-        if (previous.visualStored && !draft.sections.some(section => section.id === previous.id && section.visualStored)) {
-          void removeStoryVisual(storageKey, previous.id).catch(() => {})
-        }
-      }
+      releaseRemovedArt(storageKey,baseline.current,draft)
       setHasDraft(hasEditedContent(draft))
       setNotice('已保存')
       setEditing(false)
       setSelection(null)
-    } catch {
-      setNotice('无法保存到本机，请检查浏览器存储。')
+    } catch (error) {
+      setNotice(error instanceof Error && !(error instanceof DOMException) ? error.message : '无法保存到本机，请检查浏览器存储。')
     } finally {
       setSaving(false)
     }
@@ -864,14 +894,8 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
     try {
       const artwork = await prepareImage(file)
       if (controller.signal.aborted) return
-      setDraft(current => {
-        const placements = { ...current.placements }
-        delete placements[chapterArtId(section.id)]
-        return { ...current, placements, sections: current.sections.map(item => item.id === section.id ? {
-          ...item, artLayout: 'auto', artCrop: undefined, visualStored: true,
-          visual: { kind: 'object', objectPlacement: 'inline', artwork },
-        } : item) }
-      })
+      setDraft(current => applyArtwork(current,{sectionId:section.id,layerId:section.id,page:0,scene:section},
+        {visual:{kind:'object',objectPlacement:'inline',artwork},artLayout:'auto',resetPosition:true}))
       setSelection(null)
       setVisualNotice('图片已在本机排版。点「保存」保留修改。')
     } catch (error) {
@@ -895,19 +919,16 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
     const citations = new Set(section.entries.flatMap(entry => entry.sourceIds ?? (entry.sourceId ? [entry.sourceId] : [])))
     setWorkflowStep(id, 'analysis', 'done', `使用当前章节的 ${section.entries.length} 段正文与 ${citations.size} 条原话引用。`)
     try {
-      const visual = await runStoryVisual(section, { id, direction, characterContext, signal: controller.signal, onStep: step => setVisualNotice(visualStepLabels[step]) })
+      const background = await getBackground()
+      controller.signal.throwIfAborted()
+      const visual = await runStoryVisual(section, { id, direction, characterContext: background.visual(section), reference:background.reference(section),signal: controller.signal, onStep: step => setVisualNotice(visualStepLabels[step]) })
       if (controller.signal.aborted) return
       if (!visual) {
         setVisualNotice('这一章暂时没有足够的场景线索，可以在画面补充里描述想画的重点。')
         return
       }
-      setDraft(current => {
-        const id = chapterArtId(section.id)
-        const placements = { ...current.placements }
-        delete placements[id]
-        return { ...current, placements, sections: current.sections.map(item => item.id === section.id ?
-          { ...item, visual, visualStored: true, artCrop: undefined } : item) }
-      })
+      setDraft(current => applyArtwork(current,{sectionId:section.id,layerId:section.id,page:0,scene:section},
+        {visual,artLayout:section.artLayout,resetPosition:true}))
       setVisualNotice('场景已生成。可调整取景和图文位置，点「保存」保留修改。')
     } catch (error) {
       if (!controller.signal.aborted) setVisualNotice(error instanceof Error ? error.message : '生成失败，请查看后台日志。')
@@ -920,12 +941,53 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
   }
 
   function updateJob(next: JournalJob | null) {
+    if(next?.status==='awaiting_selection'&&next.candidates?.length&&presentJob.current?.status!=='awaiting_selection'){
+      const options=optionsFor(next.id)
+      const workflow=options?.workflow
+      if(options&&analysisFingerprint(analysisMessages(conversation,next.range))===options.fingerprint)
+        onAnalysis?.({range:next.range,fingerprint:options.fingerprint,events:next.candidates,eventLimit:next.candidateLimit??next.maxEvents})
+      if(workflow)setWorkflowStep(workflow,'analysis','running','已找到 '+next.candidates.length+' 件事，等待选择。')
+      setShowReview(true)
+    }
     presentJob.current = next
     setJob(next)
   }
 
   function optionsFor(id: string) {
     return jobOptions.current.get(id) ?? readJournalJobOptions(id)
+  }
+
+  async function confirmStories(selection:JournalSelection[]){
+    if(!job||job.status!=='awaiting_selection'||generationRequest.current||!selection.length)return
+    const controller=new AbortController()
+    generationRequest.current=controller
+    setGenerating(true)
+    setGenerationError('')
+    try{
+      const previous=optionsFor(job.id)
+      const fingerprint=analysisFingerprint(analysisMessages(conversation,job.range))
+      if(previous&&previous.fingerprint!==fingerprint)throw Error('聊天内容已变化。请取消这份选材任务，重新选择日期。')
+      const accepted=await confirmJournalSelection(job.id,selection,controller.signal)
+      const images=selection.some(item=>item.mode==='image')
+      const workflow=images?previous?.workflow??startWorkflow({contactId:contact.id,jobId:job.id,bookTitle:draft.title,range:job.range}):null
+      if(!images&&previous?.workflow){
+        setWorkflowStep(previous.workflow,'analysis','done','已选纯文字成册。')
+        skipVisualSteps(previous.workflow,'所选故事无需插画。')
+      }
+      if(workflow)setWorkflowStep(workflow,'analysis','running','已确认 '+selection.length+' 件事，正在写稿。')
+      const options={fingerprint,direction:previous?.direction??'',workflow}
+      jobOptions.current.set(job.id,options)
+      saveJournalJobOptions(job.id,options)
+      clearChoices(job.id)
+      autoApplyJob.current=job.id
+      setShowReview(false)
+      updateJob(accepted)
+      setPollAgain(n=>n+1)
+    }catch(error){
+      if(!controller.signal.aborted)setGenerationError(error instanceof Error?error.message:'保存清单失败，可以重试。')
+    }finally{
+      if(generationRequest.current===controller){generationRequest.current=null;setGenerating(false)}
+    }
   }
 
   async function controlJob(action: 'create' | 'upload' | 'retry' | 'cancel') {
@@ -940,7 +1002,10 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
       let active = presentJob.current
       if (action === 'create') {
         setGenerationProgress('正在准备后台任务…')
-        active = await createJournalJob(contact, range, selectedMessages.length, controller.signal)
+        const background = await getBackground()
+        controller.signal.throwIfAborted()
+        active = await createJournalJob(contact, range, selectedMessages.length, controller.signal, background.writing(),reviewFirst,
+          reviewFirst&&reuse?priorAnalysis?.events:undefined)
         updateJob(active)
         generationDialog.current?.close()
         if (active.status !== 'uploading') return
@@ -964,6 +1029,8 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
           setWorkflowStep(workflow, 'analysis', 'skipped', '用户取消了任务。')
           skipVisualSteps(workflow, '分析已取消。')
         }
+        clearChoices(active.id)
+        setShowReview(false)
         updateJob(null)
         setNotice('已取消后台生成任务。')
         return
@@ -1007,9 +1074,13 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
   }
 
   async function queueVisuals(book: JournalDraft, sections: JournalSection[], direction: string, force = false) {
+    const background = await getBackground()
     for (let offset = 0; offset < sections.length; offset += 60) {
-      const task = await createStoryVisualJob(contact.id, book.title, direction, sections.slice(offset, offset + 60),
-        AbortSignal.timeout(30_000), characterContext, force)
+      const batch = sections.slice(offset, offset + 60)
+      const contexts = batch.map(background.visual)
+      const shared = contexts.every(value => value === contexts[0])
+      const task = await createStoryVisualJob(contact.id, book.title, direction, batch,
+        AbortSignal.timeout(30_000), shared ? contexts[0] : '', force, shared ? undefined : contexts,batch.map(background.reference))
       rememberVisualJob(task)
     }
   }
@@ -1037,6 +1108,7 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
     const latest = readJournalDraft(contact.id, demo)
     if (latest?.appliedJobIds?.includes(completed.id) || draft.appliedJobIds?.includes(completed.id)) {
       if (latest?.appliedJobIds?.includes(completed.id)) {
+        storageRevision.current = latest.updatedAt
         setDraft(current => carryStoredVisuals(latest, current))
         setHasDraft(hasEditedContent(latest))
       }
@@ -1055,12 +1127,15 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
     setGenerationError('')
     setNotice('')
     const options = optionsFor(completed.id)
-    const workflow = options?.workflow
+    const workflow = options?.workflow??(result.selection?.some(s=>s.mode==='image')?
+      startWorkflow({contactId:contact.id,jobId:completed.id,bookTitle:draft.title,range:completed.range}):null)
+    const imageEvents=result.selection&&new Set(result.selection.filter(s=>s.mode==='image').map(s=>s.eventId))
     const previous = latest ? carryStoredVisuals(latest, draft) : draft
     const append = hasEditedContent(previous)
-    const includedEvents = new Set(previous.sections.flatMap(section => section.eventIds ?? []))
+    const includedEvents = collectedEventIds(contact.id, previous.sections, result.events ?? [])
     const sections = result.draft.sections.filter(section => !section.eventIds?.some(id => includedEvents.has(id)))
-      .map(section => ({ ...section, id: crypto.randomUUID() }))
+      .map(section => ({ ...section, id: crypto.randomUUID(),
+        ...(imageEvents&&{textOnly:!section.eventIds?.some(id=>imageEvents.has(id))}) }))
     const appliedJobIds = [...(previous.appliedJobIds ?? []), completed.id]
     const book: JournalDraft = !sections.length ? { ...previous, appliedJobIds } : append ? {
       ...previous, appliedJobIds,
@@ -1112,10 +1187,16 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
           setNotice('章节已生成，请先保存书稿，再补生成配图。')
           return
         }
-        await queueVisuals(book, sections, options?.direction ?? '')
+        const illustrated=sections.filter(s=>!s.textOnly)
+        if(!illustrated.length){
+          skipVisualSteps(workflow,'新增故事仅保留文字。')
+          setNotice('已保存文字章节。')
+          return
+        }
+        await queueVisuals(book, illustrated, options?.direction ?? '', !!imageEvents)
         skipVisualSteps(workflow, '本批配图可在「后台配图任务」查看。')
       }
-      setNotice(persisted ? workflow ? '文字已保存，插画会在后台逐章生成。' :
+      setNotice(persisted ? workflow ? '文字已保存，插画会在后台并行生成。' :
         append ? '新章节已追加到回忆册。' : '初稿已生成并保存。' : '书稿已生成，浏览器未能保存。')
     } catch (error) {
       if (workflow) skipVisualSteps(workflow, '配图提交中断，可从回忆册补生成。')
@@ -1139,11 +1220,34 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
   const rightNumber = visible.at(-1)?.number ?? leftNumber
   const number = (value: number) => String(value).padStart(2, '0')
   const editor = editing ? { selection, select: selectPaperObject, place: placePaperObject, remove: removePaperObject } : undefined
+  const selectedArt=visible.flatMap(page=>page?.sections.flatMap(part=>part.artId&&chapterArtId(part.artId)===selection?.id?[{part,page}]:[])??[])[0]
+  async function applyPageArt(update:Parameters<typeof applyArtwork>[2]){
+    if(!artTarget)return
+    const next=applyArtwork(draft,artTarget,update)
+    if(!editing){
+      checkBookRevision()
+      await storeChangedArt(storageKey,draft,next)
+      checkBookRevision()
+      persistBook(next)
+      releaseRemovedArt(storageKey,draft,next)
+      setHasDraft(true)
+    }
+    setDraft(next)
+    setSelection(null)
+    const destination=paginateDraft(next,demo,bounds).findIndex(p=>p.sections.some(s=>s.artId===artTarget.layerId))
+    if(destination>=0)turnPage(destination+1)
+    setArtTarget(undefined)
+    setNotice(editing?'已应用到书稿，保存后生效。':'本页插画已保存。')
+  }
   return (
     <section className="journey-journal" aria-label={draft.title}>
+      {artTarget&&<PageArtDialog target={artTarget} layer={getIllustration(draft,artTarget)} storageKey={storageKey}
+        contactId={contact.id} bookTitle={draft.title} getBackground={getBackground} editing={editing}
+        imageReady={imageReady===true} modelReady={modelReady===true} close={()=>setArtTarget(undefined)} apply={applyPageArt}/>}
       <header className="journal-toolbar">
         <h1>{draft.title || '回忆册'}</h1>
         <div className="journal-toolbar__controls">
+          <button type="button" onClick={onBackground}>人物背景</button>
           {editing ? <>
             <button type="button" disabled={saving} onClick={cancel}>取消</button>
             <button type="button" className="journal-primary" disabled={visualBusy || saving} onClick={() => void save()}>保存</button>
@@ -1157,7 +1261,7 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
             }}>
               <BookmarkIcon name="edit" />编辑
             </button>
-            <button type="button" className="journal-primary" disabled={generating || !artworkReady || draft.sections.some(section => section.visual && !bounds.has(section.id))}
+            <button type="button" className="journal-primary" disabled={generating || !artworkReady || layers.some(section => section.visual && !bounds.has(section.id))}
               onClick={() => { setSourcePage(null); setExportPage(!start && visible.length > 1 ? 1 : start) }}><BookmarkIcon name="upload" />导出</button>
           </>}
         </div>
@@ -1172,6 +1276,16 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
           {!job && !generating && <button type="button" className="button" disabled={!modelReady || analysisBusy} onClick={() => {
             setGenerationError('')
             setWithVisuals(imageReady === true)
+            setReuse(true)
+            reuseCheck.current?.abort()
+            const request = new AbortController()
+            reuseCheck.current = request
+            setCheckingReuse(true)
+            setEventLimit(undefined)
+            void readGenerationEventLimit(AbortSignal.any([request.signal, AbortSignal.timeout(6000)]))
+              .then(limit => { if (!request.signal.aborted) setEventLimit(limit) })
+              .catch(() => {})
+              .finally(() => { if (!request.signal.aborted) setCheckingReuse(false) })
             generationDialog.current?.showModal()
           }}>
             {hasDraft ? '选择日期，新增章节' : 'AI 生成初稿'}
@@ -1183,6 +1297,8 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
           </p>
           {job.status === 'running' && !!job.total && <progress aria-label="当前阶段进度" value={job.completed ?? 0} max={job.total} />}
           <div className="journal-generation__actions">
+            {job.status==='awaiting_selection'&&<button className="button accent-button" type="button" disabled={generating||editing}
+              onClick={()=>{setGenerationError('');setShowReview(true)}}>查看选材清单 · {job.candidates?.length??job.candidateCount}</button>}
             {job.status === 'uploading' && <button className="button" type="button" disabled={generating}
               onClick={() => void controlJob('upload')}>继续准备聊天</button>}
             {(job.status === 'partial' || job.status === 'failed') && <button className="button" type="button" disabled={generating}
@@ -1198,6 +1314,7 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
         </p>}
         {shownVisualJob && <div className="journal-job" aria-label="章节配图任务">
           <p role="status">{visualJobStateLabel[shownVisualJob.status]} · {shownVisualJob.completed} 章有图 / {shownVisualJob.total} 章
+            {visualQueueSummary(shownVisualJob)}
             {!!shownVisualJob.skipped && <> · {shownVisualJob.skipped} 章纯文字</>}
             {shownVisualJob.failed > 0 && <> · {shownVisualJob.failed} 章失败</>}
           </p>
@@ -1205,6 +1322,7 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
             max={shownVisualJob.total} />
           <div className="journal-generation__actions">
             <a href="#settings/workflow-log">查看后台日志</a>
+            {isVisualJobActive(shownVisualJob) && <a href="#settings/generation-limits" target="_blank" rel="noopener">调整并发数</a>}
             {isVisualJobActive(shownVisualJob) ? <button type="button" className="button" disabled={visualQueueBusy}
               onClick={() => void controlVisuals('cancel', shownVisualJob)}>停止后台配图</button> :
               shownVisualJob.status !== 'completed' && <button type="button" className="button" disabled={visualQueueBusy}
@@ -1222,11 +1340,20 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
         {generationError && <p className="journal-generation__error" role="alert">{generationError}</p>}
         {notice && <output role="status">{notice}{notice.includes('视觉工作流') && <> <a href="#settings/workflow-log">查看后台日志</a></>}</output>}
       </div>}
+      {job?.status==='awaiting_selection'&&showReview&&!editing&&imageReady!==null&&
+        <StoryReview key={job.id} job={job} book={draft} byId={byId} images={imageReady} preferImage={!!optionsFor(job.id)?.workflow}
+          busy={generating} close={()=>setShowReview(false)} error={generationError} submit={selection=>void confirmStories(selection)}/>}
       <dialog className="panel journal-generation" ref={generationDialog}
         aria-labelledby="journal-generation-title">
-        <form onSubmit={(event) => { event.preventDefault(); void controlJob('create') }}>
+        <form onSubmit={(event) => { event.preventDefault(); if (!reviewFirst || !checkingReuse) void controlJob('create') }}>
           <h2 id="journal-generation-title">选择聊天日期</h2>
-          <p>所选聊天会自动分块发给已配置的模型。提交后，文字初稿可在后台继续生成。</p>
+          <div className="wj-review-mode" role="group" aria-label="选材方式">
+            <button type="button" disabled={generating} aria-pressed={reviewFirst} onClick={()=>setReviewFirst(true)}><b>先看选材清单</b><small>AI 找故事，你决定写哪些、画哪些</small></button>
+            <button type="button" disabled={generating} aria-pressed={!reviewFirst} onClick={()=>setReviewFirst(false)}><b>一键生成</b><small>自动选材、写作和排版</small></button>
+          </div>
+          <p>{reviewFirst&&reuse&&priorAnalysis?'已在本机找到这个日期范围的故事。确认清单后才会把所选素材发给模型写稿。':
+            '所选聊天会分批发给已配置的模型。'+(reviewFirst?'确认清单后才会写稿和配图。':'初稿可在后台继续生成。')}</p>
+          <p>选材和写作会参考当时已有的相关记忆。你可以在<a href={'#portraits/'+encodeURIComponent(contact.id)} target="_blank" rel="noopener">人物画像</a>中分别设置哪些记录用于日记或配图。</p>
           <div className="journal-generation__presets" role="group" aria-label="快捷日期范围">
             {generationPresets.map(({ label, days }) => <button key={days} type="button" className="button"
               aria-pressed={preset === days} disabled={generating} onClick={() => choosePreset(days)}>{label}</button>)}
@@ -1241,15 +1368,18 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
             '请选择有效的日期，开始日期不能晚于结束日期。' :
             !selectedMessages.length ? '所选日期内没有聊天，请选择其他日期。' :
             `已选 ${selectedMessages.length.toLocaleString('zh-CN')} 条消息（含首尾日期）`}</p>
+          {reviewFirst&&priorAnalysis&&<label className="wj-reuse"><input type="checkbox" checked={reuse} disabled={generating}
+            onChange={e=>setReuse(e.target.checked)}/>复用已整理的 {priorAnalysis.events.length} 件事，跳过 AI 筛选。取消勾选可重新选材。</label>}
           <fieldset className="journal-generation__visual">
-            <legend>生成方式</legend>
+            <legend>{reviewFirst?'清单默认选项，可逐项调整':'生成方式'}</legend>
             <label><input type="radio" name="visual-mode" disabled={generating} checked={!withVisuals} onChange={() => setWithVisuals(false)} />仅生成文字</label>
             <label><input type="radio" name="visual-mode" disabled={generating || imageReady !== true} checked={withVisuals}
               onChange={() => setWithVisuals(true)} />生成图文版式</label>
             {imageReady !== true ? <p>在<a href="#settings">设置</a>中配置生图 API 后可生成场景插画。</p> :
               withVisuals && <>
-                <p>根据故事和历史人物线索生成场景插画，自动取景、排版。人物线索会随本章发给已配置的模型。</p>
-                <p>{characterContext}</p>
+                <p>生图会使用已允许的历史人物线索。启用角色参考后，符合故事日期的漫画定稿也会发给生图服务。</p>
+                <p>{characterContext.replace('/self', '').replace('好友/other', '好友')}</p>
+                <button className="button" type="button" onClick={onBackground}>修改人物背景</button>
                 <label className="journal-generation__direction">视觉方向（可留空）
                   <input value={designDirection} disabled={generating} maxLength={240} onChange={event => setDesignDirection(event.target.value)}
                     placeholder="例如：蓝灰色调，保留铅笔笔触" />
@@ -1264,8 +1394,8 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
             <button type="button" className="button" onClick={() => generationDialog.current?.close()}>
               {generating ? '关闭' : '取消'}
             </button>
-            <button type="submit" className="button accent-button" disabled={generating || analysisBusy || !selectedMessages.length}>
-              {generating ? '正在生成…' : withVisuals ? hasDraft ? '新增图文章节' : '生成图文初稿' : hasDraft ? '新增章节' : '生成初稿'}
+            <button type="submit" className="button accent-button" disabled={generating || analysisBusy || !selectedMessages.length || reviewFirst && checkingReuse}>
+              {generating ? '正在准备…' : reviewFirst&&checkingReuse?'正在检查已有清单…':reviewFirst?reuse&&priorAnalysis?'打开已有清单':'生成选材清单':withVisuals ? hasDraft ? '新增图文章节' : '生成图文初稿' : hasDraft ? '新增章节' : '生成初稿'}
             </button>
           </div>
         </form>
@@ -1285,6 +1415,14 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
             })}
 
           </div>
+          <div className="wj-page-tools" aria-label="逐页插画">
+            {visible.map(page=>page&&<div key={page.id}>
+              {page.sections.map(part=><button key={part.id} type="button" disabled={generating||visualBusy||saving||!artworkReady}
+                title={part.title} onClick={()=>{setSourcePage(null);setArtTarget(pageTarget(draft,part,page.number))}}>
+                <BookmarkIcon name="edit"/><span>第 {page.number} 页{page.sections.length>1?' · '+part.title:''}</span>
+                <b>{part.visual?'AI 改图':'添加插画'}</b></button>)}
+            </div>)}
+          </div>
           <nav className="journal-pagination" aria-label="回忆册翻页">
             <button type="button" disabled={!start} onClick={() => turnPage(start - width)}><span aria-hidden="true">‹</span>上一页</button>
             <span aria-live="polite">{number(leftNumber)}{rightNumber !== leftNumber && '–' + number(rightNumber)}</span>
@@ -1292,6 +1430,7 @@ function JournalReader({ contact, characterContext, shelfBook, messages, onOpenC
           </nav>
         </div>
         {editing && <JournalEditor draft={draft} characterContext={characterContext} onChange={(next) => { setDraft(next); setSelection(null) }} onDesignChange={changeDesign}
+          onEditArt={selectedArt?()=>setArtTarget(pageTarget(draft,selectedArt.part,selectedArt.page.number)):undefined}
           selected={selectedSection} setSelected={setSelectedSection} selection={selection} resetSelected={resetSelected}
           restoreDecorations={restoreDecorations} visualBusy={visualBusy} visualNotice={visualNotice}
           onGenerateVisual={generateSectionVisual} onChooseVisual={chooseSectionVisual} />}

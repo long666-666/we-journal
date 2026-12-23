@@ -17,7 +17,7 @@ function scene(contactId: string, date: string, lines: SceneLine[]) {
   for (const [time, sender, text, id] of lines) {
     messages.push({
       id: id ?? `${contactId}-${date}-${time}`,
-      contactId, sender, text, at: `${date}T${time}:00`,
+      contactId, sender, text, at: `${date}T${time}${time.length === 5 ? ':00' : ''}`,
     })
   }
 }
@@ -65,6 +65,37 @@ scene('ayuan', '2026-11-20', [
   ['20:22', 'other', '第四次去了，老板都记得我们点什么。', 'ayuan-20261120'],
   ['20:25', 'self', '我回宿舍又翻到那份攻略了，一直没舍得删。'],
 ])
+
+// Dates deliberately straddle midnight and include an unconfirmed invitation.
+scene('ayuan', '2026-03-17', [
+  ['23:48', 'self', '先睡了，晚安！'], ['23:49', 'other', '晚安'],
+  ['23:52', 'other', '等一下，你那天说的青旅，真的有海景吗？'],
+  ['23:54', 'self', '我去翻翻评论。'],
+])
+scene('ayuan', '2026-03-18', [
+  ['00:03', 'self', '有，在楼顶晾衣服的时候看得见。'], ['00:05', 'other', '那我多带两件。'],
+])
+scene('ayuan', '2026-05-08', [
+  ['17:16', 'other', '明天我请你吃拉面。'], ['17:17', 'self', '好，还是北门那家吧。'],
+])
+scene('ayuan', '2026-05-09', [
+  ['19:36', 'self', '谢谢你请我吃拉面！'], ['19:37', 'other', '下回试试他家的拌面。'],
+])
+scene('ayuan', '2026-10-07', [
+  ['17:45', 'self', '下次我请你吃火锅。'], ['17:46', 'other', '等天冷了去！'],
+])
+scene('ayuan', '2026-11-21', [
+  ['23:12', 'other', '晚安'], ['23:13', 'self', '晚安，早点睡'],
+  ['23:19', 'self', '对了，那份攻略还叫最终版吗？'], ['23:20', 'other', '叫最终版（真的）。'],
+  ['23:24', 'self', '下次直接改成出发吧。'],
+])
+for (const [index, date] of ['02-17', '04-02', '06-06', '07-22', '09-11', '10-26', '11-08', '11-24'].entries()) {
+  scene('ayuan', '2026-' + date, [
+    ['23:30', index % 2 ? 'self' : 'other', '晚安！'],
+    ['23:' + ['30:00', '30:04', '30:09', '30:26', '30:36', '30:45', '31:21', '33:05'][index],
+      index % 2 ? 'other' : 'self', '晚安', 'ayuan-goodnight-' + date],
+  ])
+}
 
 const smallTalk: Record<string, [string, string][]> = {
   ayuan: [

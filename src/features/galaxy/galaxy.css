@@ -162,9 +162,6 @@
 .wj-galaxy-stat-grid dd.wj-galaxy-keywords { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .wj-galaxy-stat-grid div > span { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 
-.wj-galaxy-portrait-section h3 { margin: 0 0 9px; font-size: 17px; }
-.wj-galaxy-portrait { display: block; width: 100%; aspect-ratio: 1.65; max-height: 230px; object-fit: cover; border-radius: 8px; }
-.wj-galaxy-no-portrait { display: grid; place-items: center; min-height: 76px; margin: 0; border: 1px dashed #d8d1c6; border-radius: 8px; color: var(--muted); background: var(--bg); font-size: 13px; }
 
 .wj-galaxy-book { display: flex; align-items: center; gap: 12px; width: 100%; border: solid var(--line); border-width: 1px 0; border-radius: 0; background: transparent; padding: 11px 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .wj-galaxy-book:hover { color: var(--accent-ink); background: var(--bg); }
@@ -180,7 +177,6 @@
 @media (max-width: 860px) {
   .wj-galaxy { grid-template-columns: minmax(0, 1fr); height: auto; }
   .wj-galaxy-map { min-height: max(23rem, 58vw); }
-  .wj-galaxy-portrait { max-height: 280px; }
 }
 
 @media (max-width: 440px) {

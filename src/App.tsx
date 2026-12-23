@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, BarChart3, BookOpen, ClipboardList, House, Network, RefreshCw, Search, Settings, Upload, X } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AudioLines, BarChart3, BookOpen, ClipboardList, ContactRound, FlaskConical, House, Network, RefreshCw, Search, Settings, Upload, X } from 'lucide-react';
 import { mergeArchive, mergeStoredArchive, parseArchive, readArchive, readMoectDirectory } from './domain/archive';
 import { demoArchive } from './domain/fixture';
-import { buildCharacterContexts } from './domain/characterContext';
+import { backgroundKey, buildCharacterProfiles, describePair, readGenderSettings, saveGenderSettings, storeProfiles, type GenderSettings } from './domain/characterContext';
+import { BackgroundEditor, BackgroundLibrary } from './features/background/Background';
 import type { Archive } from './domain/types';
 import { analysisMessages, demoContactEvents, readContactAnalysis, requestContactAnalysis, saveContactAnalysis, type ContactAnalysis, type DateRange } from './domain/contactEvents';
 import Galaxy from './features/galaxy/Galaxy';
@@ -11,9 +12,11 @@ import { readJournalDraft } from './features/journal/draft';
 import { Annual, ArchiveSearch, Chat, ContactProfile, Dashboard } from './features/overview/Overview';
 import Library from './features/library/Library';
 import { getBooks } from './features/library/books';
-import SettingsPage from './features/settings/SettingsPage';
+const SettingsPage = lazy(() => import('./features/settings/SettingsPage'));
+const Research = lazy(() => import('./features/research/Research'));
+const Portraits = lazy(() => import('./features/portraits/Portraits'));
 
-type View = 'home' | 'galaxy' | 'annual' | 'library' | 'journal' | 'chat' | 'contact' | 'search' | 'settings';
+type View = 'home' | 'galaxy' | 'annual' | 'library' | 'journal' | 'chat' | 'contact' | 'search' | 'research' | 'portraits' | 'settings';
 type Route = { view: View; contactId?: string; messageId?: string };
 type FileHandle = { getFile(): Promise<File>; name: string };
 type FilePicker = (options: { multiple: boolean; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<FileHandle[]>;
@@ -24,6 +27,8 @@ const navigation = [
   { view: 'annual', name: '年度报告', icon: BarChart3 },
   { view: 'library', name: '回忆册', icon: BookOpen },
   { view: 'search', name: '搜索', icon: Search },
+  { view: 'research', name: 'Skill 分析', icon: FlaskConical },
+  { view: 'portraits', name: '人物画像', icon: ContactRound },
 ] as const;
 const knownViews = new Set<string>([...navigation.map(({ view }) => view), 'journal', 'contact', 'chat', 'settings']);
 const emptyArchive: Archive = { contacts: [], messages: [] };
@@ -57,7 +62,9 @@ function navigate(view: View, contactId?: string, messageId?: string) {
 export default function App() {
   const [storedArchive, setArchive] = useState<Archive | null>();
   const archivePending = storedArchive === undefined;
-  const characterContexts = useMemo(() => buildCharacterContexts(storedArchive ?? demoArchive), [storedArchive]);
+  const profiles = useMemo(() => buildCharacterProfiles(storedArchive ?? demoArchive), [storedArchive]);
+  const [backgroundId, setBackgroundId] = useState('');
+  const [backgroundRevision, refreshBackground] = useState(0);
   const [affinities, setAffinities] = useState(() => new Map<string, number | null>());
   const [analyses, setAnalyses] = useState(() => new Map<string, ContactAnalysis>());
   const [profileStatus, setProfileStatus] = useState(() => new Map<string, string>());
@@ -84,6 +91,25 @@ export default function App() {
   const importDirectoryInput = useRef<HTMLInputElement>(null);
   const importDialog = useRef<HTMLDialogElement>(null);
   const contact = archive.contacts.find(item => item.id === route.contactId);
+  const backgroundContact = archive.contacts.find(item => item.id === backgroundId);
+  const editorPair = profiles.get(backgroundId);
+  const choices = useMemo(() => {
+    try { return readGenderSettings(backgroundId || contact?.id || '', !storedArchive); }
+    catch { return { self: '自动', other: '自动' } as GenderSettings; }
+  }, [backgroundId, contact?.id, storedArchive, backgroundRevision]);
+  const currentPair = contact ? profiles.get(contact.id) : undefined;
+  const characterContext = currentPair ? describePair(currentPair, choices) : '';
+  useEffect(() => {
+    if (archivePending) return;
+    try { storeProfiles(profiles, !storedArchive); }
+    catch { setNotice('人物线索未能写入本机，本次仍可使用。'); }
+    const sync = (event: StorageEvent) => {
+      if (!event.key || event.key === backgroundKey(!storedArchive) + '.choices') refreshBackground(n => n + 1);
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [archivePending, storedArchive, profiles]);
+  useEffect(() => { setBackgroundId(''); }, [route]);
   const contactMessages = useMemo(() => archive.messages.filter(item => item.contactId === route.contactId), [archive.messages, route.contactId]);
   const analysis = storedArchive && contact ? analyses.get(contact.id) ?? readContactAnalysis(contact.id) : undefined;
   const demoContact = !storedArchive && contact?.id === 'ayuan';
@@ -272,7 +298,9 @@ export default function App() {
     setProfileStatus(current => new Map(current).set(id, ''));
     let detail = '';
     try {
-      const result = await requestContactAnalysis(contact, selected, range, controller.signal);
+      const [{ loadPortrait }, { writingHints }] = await Promise.all([import('./domain/portraits'), import('./domain/portrait/recall')]);
+      const memories = await loadPortrait(contact.id, !storedArchive, contactMessages);
+      const result = await requestContactAnalysis(contact, selected, range, controller.signal, writingHints(memories, selected, range.end, characterContext));
       if (controller.signal.aborted) return;
       if (!rememberAnalysis(id, result)) detail = '分析已完成，本次结果暂时保留在当前页面会话中。';
     } catch (error) {
@@ -300,9 +328,25 @@ export default function App() {
       ?? (route.view === 'settings' ? '设置' : contact?.kind === 'group' ? '群聊档案' : '好友档案');
   const home = <Dashboard archive={archive} demo={!storedArchive} onOpenContact={(id) => navigate('contact', id)} onOpenJournal={(id) => navigate('journal', id)} />;
   let page = home;
-  if (route.view === 'galaxy') page = <Galaxy archive={archive} demo={!storedArchive} selectedId={selectedId} onSelect={setSelectedId} onOpenContact={(id) => navigate('contact', id)} onOpenJournal={(id) => navigate('journal', id)} />;
+  const genderSummary = (id: string) => {
+    const pair = profiles.get(id);
+    if (!pair) return '';
+    try { return describePair(pair, readGenderSettings(id, !storedArchive)); }
+    catch { return describePair(pair); }
+  };
+  if (route.view === 'galaxy') page = <Galaxy archive={archive} genderSummary={genderSummary} demo={!storedArchive} selectedId={selectedId} onSelect={setSelectedId} onOpenContact={(id) => navigate('contact', id)} onOpenJournal={(id) => navigate('journal', id)} />;
   if (route.view === 'annual') page = <Annual archive={archive} onOpenContact={(id) => navigate('contact', id)} />;
   if (route.view === 'search') page = <ArchiveSearch archive={archive} onOpenChat={openChat} />;
+  if (route.view === 'portraits') page = <Suspense fallback={<div className="workspace" role="status">正在打开人物画像…</div>}>
+    <Portraits archive={archive} demo={!storedArchive} selectedId={route.contactId}
+      onSelect={id => navigate('portraits', id)} onOpenChat={openChat} onImport={() => setImportOpen(true)}
+      onOpenJournal={id => navigate('journal', id)} onBackground={setBackgroundId}
+      genderSummary={genderSummary} />
+  </Suspense>;
+  if (route.view === 'research') page = <Suspense fallback={<div className="workspace" role="status">正在打开研究库…</div>}>
+    {!archivePending && <Research archive={archive} demo={!storedArchive}
+      tab={route.contactId} itemId={route.messageId} onOpenChat={openChat} onImport={() => setImportOpen(true)} />}
+  </Suspense>;
   if (route.view === 'library') page = <Library archive={archive} demo={!storedArchive}
     onImport={() => setImportOpen(true)} onOpenJournal={(id) => navigate('journal', id)} />;
   if (route.view === 'contact' && contact) {
@@ -310,6 +354,11 @@ export default function App() {
     const linkedEvents = savedBook?.sections.flatMap(section => section.eventIds ?? []) ?? (demoContact ? ['demo-qingdao'] : []);
     const isPrivate = contact.kind === 'private';
     page = <ContactProfile key={contact.id} contact={contact} messages={contactMessages}
+      background={isPrivate && <section className="panel background-profile">
+        <div><strong>人物背景</strong><span>{characterContext.replace('/self', '').replace('好友/other', '好友')}</span></div>
+        <button className="button" type="button" onClick={() => setBackgroundId(contact.id)}>编辑背景</button>
+        <button className="button" type="button" onClick={() => navigate('portraits', contact.id)}>查看人物画像</button>
+      </section>}
       onOpenChat={(id) => openChat(contact.id, id)}
       onOpenJournal={isPrivate ? () => navigate('journal', contact.id) : undefined}
       events={demoContact ? demoContactEvents : analysis?.events}
@@ -324,17 +373,18 @@ export default function App() {
     />;
   }
   if (route.view === 'journal' && contact?.kind === 'private') page = <Journal
-    characterContext={characterContexts.get(contact.id) ?? ''}
+    portraitDemo={!storedArchive} characterContext={characterContext} onBackground={() => setBackgroundId(contact.id)}
     shelfBook={currentBook}
     key={JSON.stringify([contact.id, route.messageId])} contact={contact} messages={contactMessages} demo={demoContact}
     analysis={analysis} analysisBusy={profileJobs.current.has(contact.id)} eventId={route.messageId}
     onAnalysis={result => rememberAnalysis(contact.id, result)} onOpenChat={openChat}
   />;
-  if (route.view === 'chat' && contact) page = <Chat key={contact.id} contact={contact} messages={contactMessages} messageId={route.messageId} onBack={() => { const back = returnFromChat.current; navigate(back.view, back.contactId, back.messageId); }} backLabel={returnFromChat.current.view === 'journal' ? '返回回忆册' : '返回'} />;
+  if (route.view === 'chat' && contact) page = <Chat key={contact.id} contact={contact} messages={contactMessages} messageId={route.messageId} onBack={() => { const back = returnFromChat.current; navigate(back.view, back.contactId, back.messageId); }} backLabel={returnFromChat.current.view === 'journal' ? '返回回忆册' : returnFromChat.current.view === 'research' ? '返回研究报告' : returnFromChat.current.view === 'portraits' ? '返回人物画像' : '返回'} />;
   if (((route.view === 'chat' || route.view === 'contact') && !contact) || (route.view === 'journal' && contact?.kind !== 'private')) {
     page = <section className="workspace"><h1>找不到这份档案</h1><a className="button" href="#home">返回首页</a></section>;
   }
-  if (route.view === 'settings') page = <SettingsPage
+  if (route.view === 'settings') page = <Suspense fallback={<div className="workspace" role="status">正在打开设置…</div>}><SettingsPage demo={!storedArchive}
+    background={!archivePending && <BackgroundLibrary contacts={archive.contacts} demo={!storedArchive} onOpen={setBackgroundId} />}
     openGenerationLimits={route.contactId === 'generation-limits'}
     sourceNames={sourceNames}
     autoSync={autoSync}
@@ -347,7 +397,7 @@ export default function App() {
     onToggleSync={toggleSync}
     contactCount={storedArchive?.contacts.length ?? 0}
     messageCount={storedArchive?.messages.length ?? 0}
-  />;
+  /></Suspense>;
 
   return <div className="app-shell">
     <aside className="app-sidebar">
@@ -361,7 +411,7 @@ export default function App() {
       </div>
     </aside>
     <main className={`app-main view-${route.view}`}>
-      {!(route.view === 'journal' && contact?.kind === 'private' || route.view === 'chat' && contact) && <header className="app-topbar">
+      {!(route.view === 'journal' && contact?.kind === 'private' || route.view === 'chat' && contact || route.view === 'research' && route.contactId === 'report') && <header className="app-topbar">
         <div className="topbar-heading">
           <h1 className="topbar-title">{title}</h1>
           {route.view === 'library' && !archivePending && <span className="library-count">{archive.contacts.filter(person => person.kind === 'private').length} 本</span>}
@@ -375,6 +425,13 @@ export default function App() {
       </header>}
       {archivePending && route.view !== 'settings' ? <section className="workspace" role="status">正在读取本地档案…</section> : page}
     </main>
+    {backgroundContact && editorPair && <BackgroundEditor key={backgroundId} contact={backgroundContact}
+      pair={editorPair} choices={choices} demo={!storedArchive} onClose={() => setBackgroundId('')}
+      onSave={next => {
+        saveGenderSettings(backgroundId, !storedArchive, next);
+        refreshBackground(n => n + 1);
+        setNotice('人物背景已保存。新提交的回忆册和配图将使用这份背景。');
+      }} />}
     <dialog className="import-dialog panel" ref={importDialog} onClose={() => setImportOpen(false)}>
       <div className="dialog-title"><h2>导入聊天</h2><button type="button" className="icon-button" aria-label="关闭导入窗口" onClick={() => setImportOpen(false)}><X size={20} /></button></div>
       <p>支持 JSON、JSONL 和带日期的双人 TXT。Moect 的离线 HTML 归档可直接选择文件夹。</p>

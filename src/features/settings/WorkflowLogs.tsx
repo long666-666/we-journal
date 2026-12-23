@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { portraitJobs, stopPortrait, watchPortraitJobs } from '../../domain/portrait/jobs';
+import { readLogs, subscribe, cancelRun } from '../../domain/research/runner';
 import { journalJobLabel, listJournalJobs, readJournalJobOptions, type JournalJob } from '../../domain/journalJobs';
-import { listStoryVisualJobs, readStoryVisualJob, readVisualChapter, visualJobStateLabel, visualStepLabels,
+import { listStoryVisualJobs, readStoryVisualJob, readVisualChapter, visualJobStateLabel, visualStepLabels, visualQueueSummary,
   type StoryVisualJob } from '../../domain/storyVisualJobs';
 import { isImageResponse } from '../../domain/journalTheme';
 import {
@@ -28,6 +30,7 @@ const jobStatuses: Record<JournalJob['status'], WorkflowStepStatus> = {
   uploading: 'running',
   queued: 'pending',
   running: 'running',
+  awaiting_selection: 'pending',
   completed: 'done',
   partial: 'failed',
   failed: 'failed',
@@ -131,7 +134,7 @@ function VisualJobLog({ job }: { job: StoryVisualJob }) {
     <summary>
       <span className="workflow-logs__run-title">
         <strong>{job.bookTitle || '回忆册'} · {job.completed} 章有图 / {job.total} 章
-          {!!job.skipped && ' · ' + job.skipped + ' 章纯文字'}</strong>
+          {!!job.skipped && ' · ' + job.skipped + ' 章纯文字'}{visualQueueSummary(job)}</strong>
         <time dateTime={job.createdAt}>{dateTime.format(new Date(job.createdAt))}</time>
       </span>
       <span className="workflow-logs__state" data-state={jobStatus}>{visualJobStateLabel[job.status]}</span>
@@ -159,7 +162,9 @@ function VisualJobLog({ job }: { job: StoryVisualJob }) {
   </details>;
 }
 
-export default function WorkflowLogs() {
+export default function WorkflowLogs({ demo }: { demo: boolean }) {
+  const research = useSyncExternalStore(subscribe, readLogs).filter(item => item.demo === demo);
+  const portraits = useSyncExternalStore(watchPortraitJobs, portraitJobs).filter(item => item.demo === demo);
   const [localRuns, setLocalRuns] = useState(readWorkflows);
   const [jobs, setJobs] = useState<JournalJob[]>([]);
   const [visualJobs, setVisualJobs] = useState<StoryVisualJob[]>([]);
@@ -189,32 +194,72 @@ export default function WorkflowLogs() {
   }, []);
 
   const runs = combineWorkflows(localRuns, jobs);
+  const awaiting = new Set(jobs.filter(job => job.status === 'awaiting_selection').map(job => job.id));
+  const total = runs.length + research.length + portraits.length + visualJobs.length;
 
   return <section id="workflow-log" className="panel preferences-card workflow-logs" aria-labelledby="workflow-log-heading">
     <header className="preferences-card-header">
       <div>
         <h2 id="workflow-log-heading">后台日志</h2>
-        <p>自动更新回忆册的写稿和配图进度。</p>
+        <p>自动更新人物画像、Skill 分析、回忆册写稿和配图进度。</p>
       </div>
-      {!!runs.length && <span className="preferences-state">{runs.length} 次运行</span>}
+      {!!total && <span className="preferences-state">{total} 次运行</span>}
     </header>
     {connection === 'retry' && <p className="workflow-logs__empty" role="status">暂时无法读取本地任务进度，正在自动重连。</p>}
+    {!!portraits.length && <div className="workflow-logs__runs">
+      <h3>人物画像</h3>
+      {portraits.map((item,i) => <details key={item.key} className="workflow-logs__run" open={i===0}>
+        <summary><span className="workflow-logs__run-title"><strong>整理人物画像 · {item.done} / {item.total} 批</strong>
+          <time dateTime={item.time}>{dateTime.format(Date.parse(item.time))}</time></span>
+          <span className="workflow-logs__state" data-state={item.status}>{item.status==='cancelled'?'已停止':statuses[item.status]}</span>
+        </summary>
+        <ol className="workflow-logs__steps"><li><p>{item.detail}</p>
+          <a className="button" href={'#portraits/'+encodeURIComponent(item.contactId)}>查看人物画像</a>
+          {item.status==='running'&&<button className="button" onClick={()=>stopPortrait(item.key)}>停止分析</button>}
+        </li></ol>
+      </details>)}
+    </div>}
+    {!!research.length && <div className="workflow-logs__runs">
+      <h3>Skill 分析</h3>
+      {research.map((item,i) => <details key={item.id} className="workflow-logs__run" open={i===0}>
+        <summary><span className="workflow-logs__run-title"><strong>{item.name}{item.demo?' · 演示':''}</strong>
+          <time dateTime={item.time}>{dateTime.format(Date.parse(item.time))}</time></span>
+          <span className="workflow-logs__state" data-state={item.status}>{item.status==='cancelled'?'已停止':statuses[item.status]}</span>
+        </summary>
+        <ol className="workflow-logs__steps">{item.history.map((line,j)=><li key={j}>{line}</li>)}
+          {!!item.trace?.length&&<li><details className="workflow-logs__details">
+            <summary>调查记录 · {item.trace.length} 项</summary>
+            {item.trace.map((action,j)=><p key={j}>{action}</p>)}
+          </details></li>}
+          <li aria-live={item.status==='running'?'polite':'off'} data-state={item.status}>
+            <div className="workflow-logs__step-title">
+              <strong>{item.phase}</strong>
+              {item.phase==='全文阅读'&&item.total>0&&<small>{item.done} / {item.total} 批</small>}
+            </div>
+            <p>{item.detail}</p>
+          </li>
+          {item.status==='running'&&<li><button className="button" onClick={cancelRun}>停止分析</button></li>}
+          {item.report&&<li><a className="button" href={'#research/report/'+item.report}>阅读研究报告</a></li>}
+        </ol>
+      </details>)}
+    </div>}
     {!!visualJobs.length && <div className="workflow-logs__runs" aria-label="后台配图任务">
       <h3>后台配图任务</h3>
       {visualJobs.map(job => <VisualJobLog key={job.id} job={job} />)}
     </div>}
-    {!runs.length && !visualJobs.length && connection !== 'retry' && <p className="workflow-logs__empty">{connection === 'loading' ?
+    {!total && connection !== 'retry' && <p className="workflow-logs__empty">{connection === 'loading' ?
       '正在读取本地任务进度…' : '生成回忆册后，这里会显示过程记录。'}</p>}
     <div className="workflow-logs__runs">
       {runs.map((run, index) => {
         const status = overallStatus(run);
+        const choosing = awaiting.has(run.jobId ?? run.id);
         return <details className="workflow-logs__run" key={run.id} open={index === 0}>
           <summary>
             <span className="workflow-logs__run-title">
               <strong>{run.bookTitle}{run.chapterTitle ? ' · ' + run.chapterTitle : ''}</strong>
               <time dateTime={new Date(run.createdAt).toISOString()}>{dateTime.format(run.createdAt)}</time>
             </span>
-            <span className="workflow-logs__state" data-state={status}>{statuses[status]}</span>
+            <span className="workflow-logs__state" data-state={status}>{choosing ? '待选材' : statuses[status]}</span>
           </summary>
           {run.range && <p className="workflow-logs__range">{run.range.start} 至 {run.range.end}</p>}
           <ol className="workflow-logs__steps">
@@ -228,6 +273,7 @@ export default function WorkflowLogs() {
                   {duration && <small>{duration}</small>}
                 </div>
                 {entry.summary && <p>{entry.summary}</p>}
+                {step === 'analysis' && choosing && <a className="button" href={'#journal/'+encodeURIComponent(run.contactId)}>选择要写的故事</a>}
                 {entry.details && <details className="workflow-logs__details">
                   <summary>{step === 'prompt' ? '查看实际提示词' : '查看返回摘要'}</summary>
                   <pre>{entry.details}</pre>

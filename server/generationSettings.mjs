@@ -6,19 +6,20 @@ import { failure, isLocalRequest, jsonBody, reply } from './modelConnection.mjs'
 const settingsPath = '/api/settings/generation'
 const settingsDirectory = fileURLToPath(new URL('../.wejourney/', import.meta.url))
 const settingsFile = fileURLToPath(new URL('../.wejourney/generation-settings.json', import.meta.url))
-const defaults = { maxMessages: 12_000, maxWindows: 32, maxEvents: 24 }
+const defaults = { maxMessages: 12_000, maxWindows: 32, maxEvents: 24, imageConcurrency: 3 }
 const bounds = {
   maxMessages: { min: 1, max: 50_000 },
   maxWindows: { min: 1, max: 128 },
   maxEvents: { min: 1, max: 60 },
+  imageConcurrency: { min: 1, max: 6 },
 }
-const labels = { maxMessages: '消息条数上限', maxWindows: '文本窗口数上限', maxEvents: '选材事件数上限' }
+const labels = { maxMessages: '消息条数上限', maxWindows: '文本窗口数上限', maxEvents: '选材事件数上限', imageConcurrency: '配图并发数' }
 let pending = Promise.resolve()
 
 function parseLimits(input) {
   const limits = {}
   for (const [key, { min, max }] of Object.entries(bounds)) {
-    const value = input?.[key]
+    const value = key === 'imageConcurrency' && input?.[key] === undefined ? defaults[key] : input?.[key]
     if (!Number.isSafeInteger(value) || value < min || value > max) {
       throw failure(400, `${labels[key]}必须是 ${min} 至 ${max} 之间的整数。`)
     }

@@ -1,0 +1,74 @@
+.ca-studio { min-width:0; display:grid; align-items:center; gap:10px; font-size:14px; }
+.ca-name { min-width:0; }
+.ca-name h3 { margin:0; font-size:17px; }
+.ca-name small,.ca-studio .ca-dialog small,.ca-studio .ca-help { color:var(--muted); font-size:13px; line-height:1.58; }
+.ca-profile { grid-template-columns:60px minmax(0,1fr) auto; margin-top:12px; padding:13px 21px; border:1px solid var(--line); border-radius:12px; background:var(--panel); gap:16px; }
+.ca-thumb,.ca-portrait { border:none; display:flex; justify-content:center; align-items:center; border-radius:9px; overflow:hidden; padding:0; color:var(--accent-ink); background:#faf0e5; }
+.ca-thumb { aspect-ratio:1; width:100%; }
+.ca-thumb img { display:block; width:100%; height:100%; object-fit:cover; }
+.ca-profile>.button { min-height:34px; font-size:.88rem; padding:7px 11px; }
+.pt-hero.has-character-art .pt-scene { width:42%; object-position:50% 34%; }
+.ca-sidebar { grid-template-columns:minmax(0,1fr) auto; }
+.ca-sidebar .ca-name small { font-size:11px; }
+.ca-sidebar .ca-portrait { grid-column:1/-1; width:100%; min-height:72px; gap:8px; font-size:13px; background:linear-gradient(112deg,#fff3df,#f6eee0 58%,#eee8da); }
+.ca-portrait img { display:block; width:100%; aspect-ratio:1.35; object-fit:cover; object-position:50% 34%; max-height:235px; }
+.ca-link,.ca-delete,.ca-icon,.ca-temporary button { display:inline-flex; align-items:center; gap:3px; border:none; background:none; color:var(--accent-ink); padding:4px 0; font-size:13px; }
+.ca-icon { color:var(--muted); padding:6px; border-radius:8px; }
+.ca-icon:hover { background:var(--surface); }
+.ca-link:hover,.ca-delete:hover,.ca-temporary button:hover { text-decoration:underline; text-underline-offset:3px; }
+.ca-dialog { width:min(760px,calc(100% - 26px)); max-width:none; max-height:92dvh; overflow:auto; overscroll-behavior:contain; padding:0; margin:auto; color:var(--text); border:1px solid var(--line); background:#fffefa; box-shadow:0 20px 86px #513a2633; border-radius:18px; font-size:14px; line-height:1.55; }
+.ca-dialog::backdrop { background:#35231563; backdrop-filter:blur(3px); }
+.ca-dialog>header,.ca-dialog>footer { position:sticky; z-index:1; display:flex; align-items:center; background:#fffefa; gap:10px; padding:15px 22px; }
+.ca-dialog>header { top:0; justify-content:space-between; border-bottom:1px solid var(--line); }
+.ca-dialog>header h2 { font:700 22px/1.35 var(--book-serif); margin:0; overflow-wrap:anywhere; }
+.ca-dialog>footer { bottom:0; justify-content:flex-end; flex-wrap:wrap; border-top:1px solid var(--line); }
+.ca-dialog>footer :is(.ca-delete,span) { margin-right:auto; }
+.ca-dialog .button { padding:7px 12px; min-height:35px; font-size:14px; }
+.ca-body { display:grid; grid-template-columns:minmax(0, .88fr) minmax(0,1fr); padding:22px; gap:24px; align-items:start; }
+.ca-body,.ca-fields,.ca-example { min-width:0; }
+.ca-example,.ca-fields,.ca-fields fieldset { display:grid; gap:11px; grid-template-columns:minmax(0,1fr); }
+.ca-preview { display:flex; flex-direction:column; gap:12px; align-items:center; justify-content:center; background:linear-gradient(135deg,#faefdd,#f6f0e6); color:#977358; position:relative; overflow:hidden; aspect-ratio:1; border-radius:14px; }
+.ca-preview img { width:100%; height:100%; object-fit:contain; }
+.ca-loading { position:absolute; inset:0; display:flex; justify-content:center; align-items:center; gap:10px; background:#faf2e6d9; color:#754a2e; }
+@media(prefers-reduced-motion:no-preference) {
+  .ca-loading svg { animation:ca-rotate 1.4s linear infinite; }
+}
+@keyframes ca-rotate { to { transform:rotate(360deg); } }
+.ca-temporary { color:#745239; display:flex; align-items:center; justify-content:space-between; font-size:13px; flex-wrap:wrap; }
+.ca-fields fieldset { min-width:0; margin:0; border:none; padding:0; }
+.ca-fields legend,.ca-label { color:var(--text); font-weight:600; font-size:14px; }
+.ca-fields legend { margin:0 0 8px; padding:0; }
+.ca-label>span { color:var(--muted); font-weight:400; font-size:12px; margin-left:6px; }
+.ca-styles { display:flex; gap:7px; flex-wrap:wrap; }
+.ca-styles button { flex:1; white-space:nowrap; font-size:13px; padding:8px 10px; color:#6b5847; background:#fff; border:1px solid var(--line); border-radius:9px; }
+.ca-styles button[aria-pressed=true] { background:#fff2e7; color:var(--accent-ink); border-color:#dc9b79; }
+.ca-features { max-height:146px; overflow:auto; scrollbar-width:thin; background:#f7f4ed; border-radius:10px; padding:9px 12px; }
+.ca-check { display:flex; gap:7px; align-items:flex-start; font-size:13px; line-height:1.6; color:#5b4736; }
+.ca-check+.ca-check { margin-top:7px; }
+.ca-check input[type=checkbox] { flex:none; width:15px; height:15px; min-height:0; margin:3px 0 0; padding:0; accent-color:var(--accent); }
+.ca-check span { overflow-wrap:anywhere; }
+.ca-reference { font-size:14px; font-weight:600; margin-top:3px; }
+.ca-fields textarea { width:100%; display:block; resize:vertical; margin-top:7px; padding:10px 12px; font-size:14px; font-weight:400; line-height:1.5; background:white; color:var(--text); border:1px solid var(--line); border-radius:10px; }
+.ca-fields .ca-help { margin:0; }
+.ca-prompt summary { color:#856043; cursor:pointer; font-size:13px; }
+.ca-prompt p { margin:7px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; color:var(--muted); }
+.ca-draw { width:100%; justify-content:center; }
+.ca-studio .ca-error,.ca-studio .ca-dialog p.ca-error { margin:0; padding:0 22px 14px; font-size:13px; color:#973816; overflow-wrap:anywhere; grid-column:1/-1; }
+.ca-studio>.ca-error { padding:0; }
+@container (max-width:505px) {
+  .ca-profile { grid-template-columns:44px minmax(0,1fr) auto; padding:12px; gap:10px; }
+  .ca-profile>.button { font-size:13px; padding:6px 9px; }
+  .ca-profile>.button svg { display:none; }
+  .ca-profile .ca-name small { font-size:12px; }
+  .ca-profile .ca-name h3 { font-size:16px; }
+}
+@media(max-width:650px) {
+  .ca-dialog>header,.ca-dialog>footer { padding:11px 15px; }
+  .ca-dialog>header h2 { font-size:19px; }
+  .ca-body { grid-template-columns:minmax(0,1fr); gap:19px; padding:15px; }
+  .ca-preview { width:min(100%,230px); justify-self:center; }
+  .ca-dialog .button { padding:6px 10px; font-size:13px; }
+  .ca-dialog>footer { gap:8px; }
+  .ca-styles button { padding:7px 5px; }
+  .ca-example { gap:6px; }
+}

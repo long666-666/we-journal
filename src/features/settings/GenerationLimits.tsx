@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 const fields = [
+  { key: 'imageConcurrency', label: '配图并发数', description: '同一本回忆册可以同时处理的章节数。保存后适用于排队中的章节。遇到限流可调低至 1 或 2。' },
   { key: 'maxMessages', label: '消息条数上限', description: '用于好友档案的一次分析。回忆册后台任务自动切块。' },
   { key: 'maxWindows', label: '文本窗口数上限', description: '用于好友档案的一次分析，聊天按文本长度分段。' },
   { key: 'maxEvents', label: '选材事件数上限', description: '好友档案与回忆册单次最多保留的事件数，实际入选数量由聊天内容决定。' },
@@ -15,7 +16,7 @@ type Feedback = { error: boolean; text: string };
 
 const endpoint = '/api/settings/generation';
 const format = new Intl.NumberFormat('zh-CN');
-const emptyDraft: Draft = { maxMessages: '', maxWindows: '', maxEvents: '' };
+const emptyDraft: Draft = { maxMessages: '', maxWindows: '', maxEvents: '', imageConcurrency: '' };
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -41,7 +42,7 @@ function settingsFrom(value: unknown): Settings {
 }
 
 function asDraft(limits: Limits): Draft {
-  return { maxMessages: String(limits.maxMessages), maxWindows: String(limits.maxWindows), maxEvents: String(limits.maxEvents) };
+  return { maxMessages: String(limits.maxMessages), maxWindows: String(limits.maxWindows), maxEvents: String(limits.maxEvents), imageConcurrency: String(limits.imageConcurrency) };
 }
 
 async function requestSettings(signal: AbortSignal, next?: Limits) {
@@ -106,6 +107,7 @@ export default function GenerationLimits({ openOnEntry = false }: { openOnEntry?
     event.preventDefault();
     if (!settings || saveRequest.current) return;
     const proposed = {
+      imageConcurrency: Number(draft.imageConcurrency),
       maxMessages: Number(draft.maxMessages),
       maxWindows: Number(draft.maxWindows),
       maxEvents: Number(draft.maxEvents),
@@ -125,7 +127,7 @@ export default function GenerationLimits({ openOnEntry = false }: { openOnEntry?
       if (request.signal.aborted) return;
       setSettings(updated);
       setDraft(asDraft(updated.limits));
-      setSavedMessage('生成上限已保存，下次分析时生效。');
+      setSavedMessage('已保存。排队中的配图将使用新并发数，正在生成的章节不受影响。');
       dialog.current?.close();
     } catch (error) {
       if (!request.signal.aborted) setFeedback({ error: true, text: error instanceof Error ? error.message : '保存生成上限失败。' });
@@ -141,11 +143,12 @@ export default function GenerationLimits({ openOnEntry = false }: { openOnEntry?
     <header className="preferences-card-header preferences-limit-header">
       <div>
         <h2 id="generation-limits-heading">生成上限</h2>
-        <p>调整好友档案的分析范围及回忆册的选材数量。</p>
+        <p>调整回忆册的配图并发数、选材数量和好友档案的分析范围。</p>
       </div>
       <button type="button" className="button" onClick={openDialog}>调整上限</button>
     </header>
     {settings && <p className="preferences-limit-summary">
+      <span>同时配图 <b>{settings.limits.imageConcurrency}</b> 章</span>
       <span><b>{format.format(settings.limits.maxMessages)}</b> 条消息</span>
       <span><b>{format.format(settings.limits.maxWindows)}</b> 个窗口</span>
       <span><b>{format.format(settings.limits.maxEvents)}</b> 件事件</span>

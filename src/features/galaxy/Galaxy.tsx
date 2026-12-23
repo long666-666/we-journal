@@ -4,6 +4,7 @@ import { contactMetrics } from '../../domain/contactMetrics';
 import type { Archive, Contact, Message } from '../../domain/types';
 import { BookCover } from '../library/BookCover';
 import { getBooks, type ShelfBook } from '../library/books';
+import { CharacterStudio, useCharacterArt } from '../portraits/CharacterStudio';
 import GalaxyMap from './GalaxyMap';
 import { formatStreak } from './metrics';
 import './galaxy.css';
@@ -15,6 +16,7 @@ interface Props {
   onSelect: (id: string) => void;
   onOpenContact: (id: string) => void;
   onOpenJournal: (id: string) => void;
+  genderSummary?: (id:string) => string;
 }
 
 function Avatar({ contact }: { contact: Contact }) {
@@ -26,19 +28,16 @@ function Avatar({ contact }: { contact: Contact }) {
   );
 }
 
-function Portrait({ url, name }: { url?: string; name: string }) {
-  const [failed, setFailed] = useState(false);
-  if (!url || failed) return <p className="wj-galaxy-no-portrait">暂无画像</p>;
-  return <img className="wj-galaxy-portrait" src={url} alt={`${name}的漫画画像`} onError={() => setFailed(true)} />;
-}
-
-function ContactPanel({ book, messages, onOpenContact, onOpenJournal }: {
+function ContactPanel({ book, messages, onOpenContact, onOpenJournal, demo, base }: {
+  demo:boolean;
+  base:string;
   book: ShelfBook;
   messages: Message[];
   onOpenContact: () => void;
   onOpenJournal: () => void;
 }) {
   const { contact } = book;
+  const art=useCharacterArt(contact.id,demo)
   const statistics = useMemo(() => contactMetrics(messages), [messages]);
   const affinity = typeof contact.affinity === 'number' && Number.isFinite(contact.affinity)
     ? Math.min(100, Math.max(0, Math.round(contact.affinity)))
@@ -68,10 +67,7 @@ function ContactPanel({ book, messages, onOpenContact, onOpenJournal }: {
         <div><dt>高频词</dt><dd className="wj-galaxy-keywords" title={statistics.words.join(' · ')}>{statistics.words.join(' · ') || '—'}</dd></div>
       </dl>
 
-      <section className="wj-galaxy-portrait-section" aria-label="AI 画像">
-        <h3>AI 画像</h3>
-        <Portrait url={contact.portrait} name={contact.name} key={contact.portrait ?? contact.id} />
-      </section>
+      <CharacterStudio compact contact={contact} messages={messages} demo={demo} base={base} current={art?.value}/>
 
       <button className="wj-galaxy-book" type="button" onClick={onOpenJournal}>
         <span className="wj-galaxy-cover"><BookCover title={book.title} style={book.style} artwork={book.artwork} /></span>
@@ -84,7 +80,7 @@ function ContactPanel({ book, messages, onOpenContact, onOpenJournal }: {
   );
 }
 
-export default function Galaxy({ archive, demo, selectedId, onSelect, onOpenContact, onOpenJournal }: Props) {
+export default function Galaxy({ archive, demo, selectedId, onSelect, onOpenContact, onOpenJournal, genderSummary }: Props) {
   const books = useMemo(() => getBooks(archive, demo), [archive, demo]);
   const contacts = useMemo(() => books.map(book => book.contact), [books]);
   const active = books.find(book => book.contact.id === selectedId) ?? books[0];
@@ -94,7 +90,7 @@ export default function Galaxy({ archive, demo, selectedId, onSelect, onOpenCont
     <div className="wj-galaxy">
       <GalaxyMap contacts={contacts} activeId={active?.contact.id} onSelect={onSelect} />
       {active ? (
-        <ContactPanel key={active.contact.id} book={active} messages={messages}
+        <ContactPanel key={JSON.stringify([demo,active.contact.id])} book={active} messages={messages} demo={demo} base={genderSummary?.(active.contact.id)??''}
           onOpenContact={() => onOpenContact(active.contact.id)} onOpenJournal={() => onOpenJournal(active.contact.id)} />
       ) : <aside className="wj-galaxy-details wj-galaxy-empty">导入一段私聊后，联系人就会出现在星图里。</aside>}
     </div>

@@ -1,4 +1,5 @@
 import { isStoryVisual, type JournalDraft, type StoryVisual } from './draft'
+import { assetKey, illustrations, storedKeys } from './pageArt'
 
 const databaseName = 'wejourney.story-visuals'
 const storeName = 'chapters'
@@ -36,11 +37,38 @@ async function transact<T>(mode: IDBTransactionMode, action: (store: IDBObjectSt
   }
 }
 
-export async function readStoryVisuals(bookKey: string): Promise<Record<string, StoryVisual>> {
-  const rows: StoredVisual[] = await transact('readonly', store => store.index(bookIndex).getAll(bookKey))
+export async function readStoryVisual(bookKey:string,assetId:string):Promise<StoryVisual|undefined>{
+  const row:StoredVisual|undefined=await transact('readonly',store=>store.get([bookKey,assetId]))
+  return isStoryVisual(row?.visual)?row.visual:undefined
+}
+
+export async function readStoryVisuals(bookKey: string,book?:JournalDraft): Promise<Record<string, StoryVisual>> {
   const visuals: Record<string, StoryVisual> = Object.create(null)
-  for (const row of rows) {
-    if (isStoryVisual(row.visual)) visuals[row.sectionId] = row.visual
+  if (!book) {
+    const rows: StoredVisual[] = await transact('readonly', store => store.index(bookIndex).getAll(bookKey))
+    for (const row of rows) if (isStoryVisual(row.visual)) visuals[row.sectionId] = row.visual
+    return visuals
+  }
+  // Fetch visible versions together. Leave old versions on disk until the user asks for one.
+  const keys = new Set(illustrations(book).filter(layer => layer.visualStored).map(assetKey))
+  if (!keys.size) return visuals
+  const database = await openDatabase()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(storeName, 'readonly')
+      const store = transaction.objectStore(storeName)
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = () => reject(new Error('暂时无法读取本机插画。', { cause: transaction.error }))
+      for (const id of keys) {
+        const request = store.get([bookKey, id])
+        request.onsuccess = () => {
+          const row: StoredVisual | undefined = request.result
+          if (isStoryVisual(row?.visual)) visuals[id] = row.visual
+        }
+      }
+    })
+  } finally {
+    database.close()
   }
   return visuals
 }
@@ -54,10 +82,29 @@ export async function removeStoryVisual(bookKey: string, sectionId: string): Pro
 }
 
 export function withoutStoredArtwork(book: JournalDraft, durableIds: ReadonlySet<string>): JournalDraft {
+  const strip=<T extends JournalDraft['sections'][number] | NonNullable<JournalDraft['sections'][number]['pageArt']>[number]>(item:T)=>({
+    ...item,...(item.visual&&durableIds.has(item.id)?{visual:undefined,visualStored:true}:{}),
+    history:item.history?.map(({visual:_visual,...rest})=>rest),
+  })
   return {
     ...book,
-    sections: book.sections.map(section => section.visual && durableIds.has(section.id)
-      ? { ...section, visual: undefined, visualStored: true }
-      : section),
+    sections: book.sections.map(section=>({...strip(section),pageArt:section.pageArt?.map(strip)})),
   }
+}
+
+// New edits use immutable asset keys. If the text save fails the previous
+// book still refers to its original images.
+export async function storeChangedArt(bookKey:string,before:JournalDraft,after:JournalDraft){
+  const prior=storedKeys(before)
+  const writes=new Map<string,StoryVisual>()
+  for(const layer of illustrations(after)){
+    if(layer.visualStored&&layer.visual&&!prior.has(assetKey(layer)))writes.set(assetKey(layer),layer.visual)
+    for(const version of layer.history??[])if(version.visual&&!prior.has(version.assetId))writes.set(version.assetId,version.visual)
+  }
+  await Promise.all([...writes].map(([key,visual])=>saveStoryVisual(bookKey,key,visual)))
+}
+
+export function releaseRemovedArt(bookKey:string,before:JournalDraft,after:JournalDraft){
+  const active=storedKeys(after)
+  for(const id of storedKeys(before))if(!active.has(id))void removeStoryVisual(bookKey,id).catch(()=>{})
 }

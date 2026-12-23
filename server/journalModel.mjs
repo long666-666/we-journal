@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import { readGenerationLimits } from './generationSettings.mjs'
+import { journalPortraits, portraitRules, readPortraitMemories } from './journalPortraits.mjs'
 import { failure, isLocalRequest, jsonBody, readModelSettings, reply, requestModel } from './modelConnection.mjs'
 
 const windowLimit = 9_000
@@ -109,8 +110,11 @@ function requestedEvents(input, messageIds, maxEvents) {
     const summary = editorialText(value?.summary, 240)
     if (!id || eventIds.has(id) || !title || !summary || !categories.has(value.category) || !statuses.has(value.status) ||
         !Array.isArray(value.sourceIds) || !value.sourceIds.length || value.sourceIds.length > maxAnchors ||
-        value.sourceIds.some(sourceId => !messageIds.has(sourceId))) {
-      throw failure(400, '事件引用的消息与这次提交的聊天不一致。')
+        value.sourceIds.some(sourceId => !textWithin(sourceId, 512) || sourceId.trim() !== sourceId)) {
+      throw failure(400, '事件清单包含重复编号、无效标题、摘要、类型、状态或消息编号。')
+    }
+    if (messageIds && value.sourceIds.some(sourceId => !messageIds.has(sourceId))) {
+      throw failure(400, '事件引用的消息与这次提交的聊天不一致。请重新选材。')
     }
     eventIds.add(id)
     return { id, title, summary, category: value.category, status: value.status, sourceIds: [...new Set(value.sourceIds)] }
@@ -141,7 +145,8 @@ async function readInput(req, eventRoute, { maxMessages, maxWindows, maxEvents }
     return { id, at: row.at, sender: row.sender, text: row.text }
   }).sort((a, b) => a.at.localeCompare(b.at))
   const events = eventRoute ? [] : requestedEvents(input.events, ids, maxEvents)
-  return { name, contactId, messages, events }
+  const memories = readPortraitMemories(input.portraitMemories, messages.at(-1).at.slice(0, 10))
+  return { name, contactId, messages, events, recall: journalPortraits(memories) }
 }
 
 function windowsOf(rows, budget) {
@@ -195,6 +200,9 @@ async function rejectedInputLength(response, background) {
 
 async function askModel(settings, system, payload, signal, background = false) {
   const timed = AbortSignal.timeout(background ? backgroundModelTimeout : modelTimeout)
+  if (payload.portraitMemories || payload.moments?.some(moment => moment.portraitMemories)) {
+    system += '\n' + portraitRules
+  }
   try {
     const response = await requestModel(settings, [
       { role: 'system', content: system },
@@ -329,7 +337,7 @@ function interleaveRankings(rankings) {
   return results
 }
 
-function evidenceFor(moments, messages, withContext = false) {
+function evidenceFor(moments, messages, withContext = false, excludedContext) {
   const excerpt = (text, limit) => Array.from(text.replace(/\p{Cc}/gu, ' ')).slice(0, limit).join('')
   return moments.map(({ title, category, status, summary, sources, number }) => ({
     ...(number ? { event: number } : {}),
@@ -337,12 +345,22 @@ function evidenceFor(moments, messages, withContext = false) {
     evidence: sources.map((source) => {
       const { at, sender, text } = messages[source - 1]
       const context = withContext ? messages.slice(Math.max(0, source - 3), source + 2)
-        .filter(row => row !== messages[source - 1] && Math.abs(Date.parse(row.at) - Date.parse(at)) <= 30 * 60_000)
+        .filter(row => row !== messages[source - 1] && !excludedContext?.has(row.id) &&
+          Math.abs(Date.parse(row.at) - Date.parse(at)) <= 30 * 60_000)
         .map(row => ({ sender: row.sender, text: excerpt(row.text, 100) })) : []
       return { source, date: at.slice(0, 10), sender, excerpt: excerpt(text, withContext ? 260 : 75),
         ...(context.length ? { context } : {}) }
     }),
   }))
+}
+
+function withPortraits(candidates, recall, budget) {
+  if (!recall) return candidates
+  return candidates.map(candidate => {
+    const { title, summary, evidence } = candidate
+    const text = [title, summary, ...evidence.map(item => item.excerpt)].join('\n')
+    return { ...candidate, ...recall(evidence[0].date, text, budget) }
+  })
 }
 
 function hasMeaningfulAnchor(moment, messages) {
@@ -400,14 +418,15 @@ function draftFrom(output, messages, moments) {
   return { title, coverTitle, coverCaption, sections, missing: moments.filter(moment => !used.has(moment.number)) }
 }
 
-async function selectMoments(settings, messages, windows, maxEvents, signal, runtime) {
+async function selectMoments(settings, messages, windows, maxEvents, signal, runtime, recall) {
   const selectLimit = Math.min(momentsPerWindow, maxEvents)
   const prompt = selectPrompt(selectLimit)
   const rankedChoices = (left, right) => interleaveRankings([left, right])
   let moments = await analyzeWindows(windows, (window, active) => {
     const select = async (rows) => {
       const allowed = new Set(rows.map(({ source }) => source))
-      return readMoments(await askModel(settings, prompt, { messages: rows }, active, Boolean(runtime)), allowed, selectLimit)
+      const hints = recall?.(rows[0].at.slice(0, 10), rows.map(row => row.text).join('\n'))
+      return readMoments(await askModel(settings, prompt, { messages: rows, ...hints }, active, Boolean(runtime)), allowed, selectLimit)
         .filter(moment => hasMeaningfulAnchor(moment, messages))
     }
     return runtime ? recoverBatch(window, select, rankedChoices, active) : select(window)
@@ -418,7 +437,8 @@ async function selectMoments(settings, messages, windows, maxEvents, signal, run
     const rank = async (candidates) => {
       const requested = Math.min(candidates.length, limit, momentsPerMerge)
       const allowed = new Set(candidates.flatMap(({ evidence }) => evidence.map(({ source }) => source)))
-      return readMoments(await askModel(settings, mergePrompt(requested), { moments: candidates }, active, Boolean(runtime)), allowed, requested)
+      const moments = withPortraits(candidates, recall, Math.min(800, Math.floor(3500 / candidates.length)))
+      return readMoments(await askModel(settings, mergePrompt(requested), { moments }, active, Boolean(runtime)), allowed, requested)
         .filter(moment => hasMeaningfulAnchor(moment, messages))
     }
     const candidates = runtime ? await recoverBatch(window, rank, rankedChoices, active) : await rank(window)
@@ -459,6 +479,21 @@ function eventIdFor(contactId, category, sourceIds) {
   return 'event-' + fingerprint(key).slice(0, 20)
 }
 
+// Preflight the saved list before allocating an upload, then validate its
+// citations against this job's messages at /start. Legacy IDs are opaque.
+export function readReviewCandidates(input, candidateLimit, contactId, messageIds) {
+  if (!Array.isArray(input) || !input.length) throw failure(400, '请提供至少一件已保存的候选故事。')
+  if (input.length > candidateLimit) {
+    throw failure(413, `历史清单有 ${input.length} 件故事，本次最多可复用 ${candidateLimit} 件。请在「设置 → 生成上限」调高选材上限，或重新选材。`)
+  }
+  const events = requestedEvents(input, messageIds, candidateLimit)
+  if (events.some(event => /^event-[a-f0-9]{20}$/.test(event.id) &&
+      event.id !== eventIdFor(contactId, event.category, event.sourceIds))) {
+    throw failure(400, '历史清单的联系人或消息编号与本次任务不一致。请重新选材。')
+  }
+  return events
+}
+
 function eventsFrom(moments, messages, contactId) {
   const events = new Map()
   for (const { title, summary, category, status, sources } of moments) {
@@ -469,7 +504,7 @@ function eventsFrom(moments, messages, contactId) {
   return [...events.values()]
 }
 
-async function makeDraft(settings, { name, messages, events }, windows, maxEvents, signal, runtime) {
+async function makeDraft(settings, { name, messages, events, recall, excludedContext }, windows, maxEvents, signal, runtime) {
   let moments
   if (events.length) {
     const sourceById = new Map(messages.map((message, index) => [message.id, index + 1]))
@@ -477,7 +512,7 @@ async function makeDraft(settings, { name, messages, events }, windows, maxEvent
       id, title, summary, category, status, sources: sourceIds.map(sourceId => sourceById.get(sourceId)).sort((a, b) => a - b),
     }))
   } else {
-    moments = await selectMoments(settings, messages, windows, maxEvents, signal, runtime)
+    moments = await selectMoments(settings, messages, windows, maxEvents, signal, runtime, recall)
   }
   if (!moments.length) throw failure(422, '这批聊天中暂未找到足够线索，请试试包含更多上下文的记录。')
   const ordered = [...moments].sort((a, b) => a.sources[0] - b.sources[0])
@@ -487,7 +522,7 @@ async function makeDraft(settings, { name, messages, events }, windows, maxEvent
   const outline = batches.length > 1 ? ordered.map(({ title }) => title) : undefined
   const drafts = await analyzeWindows(batches.map(batch => ({ batch, outline, promptVersion: draftPromptVersion })), ({ batch, outline }, active) => {
     const readBatch = async moments => draftFrom(await askModel(settings, draftPrompt, {
-      contact: name, bookOutline: outline, moments: evidenceFor(moments, messages, true),
+      contact: name, bookOutline: outline, moments: withPortraits(evidenceFor(moments, messages, true, excludedContext), recall, 1200),
     }, active, Boolean(runtime)), messages, moments)
     const write = async (moments) => {
       const result = await readBatch(moments)
@@ -505,7 +540,23 @@ async function makeDraft(settings, { name, messages, events }, windows, maxEvent
   return { version: 1, title, coverTitle, coverCaption, closingNote: '', sections }
 }
 
-export async function runJournalJob({ contact, messages, signal, checkpoint, onProgress, limits, settings }) {
+// Only IDs and editorial choices cross the confirmation boundary. Titles,
+// evidence and citations otherwise come from this job's stored candidate set.
+export function readJournalSelection(items, candidates, maxEvents) {
+  if (!Array.isArray(items) || !items.length) throw failure(400, '请先选中至少一件故事。')
+  if (items.length > maxEvents) throw failure(400, `本次最多可写 ${maxEvents} 件故事，请减少选择。`)
+  const remaining = new Set(candidates.map(event => event.id))
+  return items.map(item => {
+    if (!remaining.delete(item?.eventId) || !['image', 'text'].includes(item.mode)) {
+      throw failure(400, '选中的故事重复、不在这份清单里，或生成方式无效。请刷新后重新选择。')
+    }
+    const title = item.title === undefined ? undefined : editorialText(item.title, 24)
+    if (title === null) throw failure(400, '修改后的故事标题请填写 1 到 24 个字。')
+    return { eventId: item.eventId, mode: item.mode, ...(title ? { title } : {}) }
+  }).sort((a, b) => a.eventId.localeCompare(b.eventId))
+}
+
+export async function runJournalJob({ contact, messages, signal, checkpoint, onProgress, limits, settings, portraitMemories, review }) {
   signal.throwIfAborted()
   settings ??= await readModelSettings()
   if (!settings) throw failure(503, '模型服务尚未配置。')
@@ -514,14 +565,47 @@ export async function runJournalJob({ contact, messages, signal, checkpoint, onP
   const contactId = textWithin(contact?.id, 512)
   if (!name || !contactId || !messages.length) throw failure(400, '请提供一位联系人和至少一条消息。')
   messages = [...messages].sort((a, b) => a.at.localeCompare(b.at))
+  const memories = readPortraitMemories(portraitMemories, messages.at(-1).at.slice(0, 10))
+  const recall = journalPortraits(memories)
   const identity = createHash('sha256').update(JSON.stringify([journalPipelineVersion, settings.endpoint, settings.model, contactId, name, maxEvents]))
+  if (memories.length) identity.update(JSON.stringify(['portraits-v1', memories]))
   for (const { id, at, sender, text } of messages) identity.update(JSON.stringify([id, at, sender, text]))
   const runtime = { checkpoint, namespace: identity.digest('hex'), report: onProgress, completed: {} }
+  if (review) {
+    const { candidateLimit } = review
+    if (!Number.isSafeInteger(candidateLimit) || candidateLimit < maxEvents || candidateLimit > 120) {
+      throw failure(400, '这份清单的候选数量设置无效。')
+    }
+    // Review and automatic runs use different selection budgets.
+    runtime.namespace += '/review-' + candidateLimit
+    if (review.candidates !== undefined || review.selection !== undefined) {
+      // Never fall through to makeDraft([]), which performs automatic selection.
+      const candidates = requestedEvents(review.candidates, new Set(messages.map(m => m.id)), candidateLimit)
+      const selection = readJournalSelection(review.selection, candidates, maxEvents)
+      const included = new Map(selection.map(item => [item.eventId, item]))
+      const events = candidates.map(event => {
+        const title = included.get(event.id)?.title
+        return title ? { ...event, title } : event
+      })
+      const selected = events.filter(event => included.has(event.id))
+      // A skipped story may sit directly between two selected messages. Do
+      // not reintroduce its exclusive citations as neighbouring context.
+      const excludedContext = new Set(events.flatMap(event => event.sourceIds))
+      for (const event of selected) for (const id of event.sourceIds) excludedContext.delete(id)
+      const draft = await makeDraft(settings, { name, messages, events: selected, recall, excludedContext }, [], maxEvents, signal, runtime)
+      for (const section of draft.sections) {
+        const choice = included.get(section.eventIds[0])
+        if (choice.title) section.title = choice.title
+      }
+      return { draft, events, eventLimit: candidateLimit, selection }
+    }
+  }
   const windows = sourceWindows(messages, Infinity, backgroundWindowLimit)
-  const moments = await selectMoments(settings, messages, windows, maxEvents, signal, runtime)
+  const moments = await selectMoments(settings, messages, windows, review?.candidateLimit ?? maxEvents, signal, runtime, recall)
   const events = eventsFrom(moments, messages, contactId)
   if (!events.length) throw failure(422, '选定时间内没有找到足够完整的故事线索。可以换一段聊天再生成。')
-  const draft = await makeDraft(settings, { name, messages, events }, [], maxEvents, signal, runtime)
+  if (review) return { candidates: events }
+  const draft = await makeDraft(settings, { name, messages, events, recall }, [], maxEvents, signal, runtime)
   return { draft, events, eventLimit: maxEvents }
 }
 
@@ -550,8 +634,8 @@ export async function journalModelMiddleware(req, res, next) {
     const deadline = Math.min(45 * 60_000, Math.max(240_000, Math.ceil(estimatedCalls / modelConcurrency) * modelTimeout + 90_000))
     const signal = AbortSignal.any([interrupted.signal, AbortSignal.timeout(deadline)])
     if (eventRoute) {
-      const { messages, contactId } = input
-      const moments = await selectMoments(settings, messages, windows, limits.maxEvents, signal)
+      const { messages, contactId, recall } = input
+      const moments = await selectMoments(settings, messages, windows, limits.maxEvents, signal, undefined, recall)
       return reply(res, 200, { events: eventsFrom(moments, messages, contactId), eventLimit: limits.maxEvents })
     }
     reply(res, 200, await makeDraft(settings, input, windows, limits.maxEvents, signal))

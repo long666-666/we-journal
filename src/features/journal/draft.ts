@@ -29,7 +29,32 @@ export interface JournalEntry {
   sourceIds?: string[]
 }
 
-export interface JournalSection {
+export type ArtVersion = {
+  assetId: string
+  savedAt: number
+  visual?: StoryVisual
+  artLayout?: 'auto' | 'left' | 'right' | 'wide'
+  artCrop?: 'full' | { x: number; y: number; width: number; height: number }
+  placement?: PaperPlacement
+}
+
+export interface Illustration {
+  id: string
+  assetId?: string
+  history?: ArtVersion[]
+  artLayout?: ArtVersion['artLayout']
+  artCrop?: ArtVersion['artCrop']
+  visual?: StoryVisual
+  visualStored?: boolean
+}
+
+export interface PageIllustration extends Illustration {
+  entryId:string
+  offset:number
+  anchor:string
+}
+
+export interface JournalSection extends Illustration {
   id: string
   eventIds?: string[]
   title: string
@@ -38,10 +63,8 @@ export interface JournalSection {
   accentText: string
   accentAfter: number
   note?: string
-  artLayout?: 'auto' | 'left' | 'right' | 'wide'
-  artCrop?: 'full' | { x: number; y: number; width: number; height: number }
-  visual?: StoryVisual
-  visualStored?: boolean
+  textOnly?:boolean
+  pageArt?:PageIllustration[]
   visualJobId?: string
 }
 
@@ -97,16 +120,27 @@ function isCrop(value: unknown) {
     x + width <= 1.00001 && y + height <= 1.00001
 }
 
+function illustration(value: Record<string,unknown>) {
+  return isCrop(value.artCrop) &&
+    (value.artLayout===undefined||['auto','left','right','wide'].includes(String(value.artLayout)))&&
+    (value.visual===undefined||isStoryVisual(value.visual))&&
+    (value.visualStored===undefined||typeof value.visualStored==='boolean')&&
+    (value.assetId===undefined||typeof value.assetId==='string')&&
+    (value.history===undefined||Array.isArray(value.history)&&value.history.every(v=>record(v)&&typeof v.assetId==='string'&&
+      Number.isFinite(v.savedAt)&&isCrop(v.artCrop)&&(v.visual===undefined||isStoryVisual(v.visual))&&
+      (v.placement===undefined||isPlacement(v.placement))))
+}
+
 function isSection(value: unknown): value is JournalSection {
   return record(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
     optionalIds(value.eventIds) && Array.isArray(value.entries) && value.entries.every(isEntry) &&
     accentOptions.includes(value.accent as JournalAccent) &&
     typeof value.accentText === 'string' && Number.isInteger(value.accentAfter) &&
     (value.note === undefined || typeof value.note === 'string') &&
-    isCrop(value.artCrop) &&
-    (value.artLayout === undefined || ['auto', 'left', 'right', 'wide'].includes(String(value.artLayout))) &&
-    (value.visual === undefined || isStoryVisual(value.visual)) &&
-    (value.visualStored === undefined || typeof value.visualStored === 'boolean') &&
+    illustration(value) &&
+    (value.textOnly===undefined||typeof value.textOnly==='boolean')&&
+    (value.pageArt===undefined||Array.isArray(value.pageArt)&&value.pageArt.every(a=>record(a)&&typeof a.id==='string'&&
+      typeof a.entryId==='string'&&typeof a.anchor==='string'&&typeof a.offset==='number'&&Number.isSafeInteger(a.offset)&&a.offset>=0&&illustration(a)))&&
     (value.visualJobId === undefined || typeof value.visualJobId === 'string')
 }
 

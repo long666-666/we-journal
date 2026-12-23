@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight, Heart, Link2 } from 'lucide-react';
 import { formatDay } from '../../domain/archive';
-import { analysisMessages, type ContactEvent, type DateRange } from '../../domain/contactEvents';
+import { analysisMessages, contactAnalysisRangeKey, indexContactEvents, readContactAnalyses, type ContactEvent, type DateRange } from '../../domain/contactEvents';
 import { contactMetrics } from '../../domain/contactMetrics';
 import type { Contact, Message } from '../../domain/types';
 import { ContactTopics, useTopicModule } from './ContactTopics';
@@ -177,27 +177,57 @@ export function ContactEvents({
   const [open, setOpen] = useState(false);
   const [selectedRange, setSelectedRange] = useState<DateRange | null>(null);
   const [selectedPreset, setSelectedPreset] = useState<number | null>(() => analysisRange ? null : 90);
+  const filterKey = 'wejourney.contact-events-view.' + contact.id;
+  const [historyRange, setHistoryRange] = useState(() => {
+    try { return sessionStorage.getItem(filterKey) ?? ''; } catch { return ''; }
+  });
   const range = useMemo(() => availableRange(messages), [messages]);
   const byId = useMemo(() => new Map(messages.map(message => [message.id, message])), [messages]);
-  const chosen = selectedRange ?? analysisRange ?? recentRange(range, 90);
+  const saved = onAnalyze ? readContactAnalyses(contact.id) : [];
+  const entries = events && analysisRange ? [{ range: analysisRange, events }, ...saved] : saved;
+  const activeRange = entries.find(entry => contactAnalysisRangeKey(entry.range) === historyRange)?.range;
+  const chosen = selectedRange ?? activeRange ?? analysisRange ?? recentRange(range, 90);
+  function showHistory(key: string) {
+    setHistoryRange(key);
+    try { sessionStorage.setItem(filterKey, key); } catch { /* The filter still works in this view. */ }
+  }
   const valid = Boolean(chosen.start && chosen.end) && chosen.start <= chosen.end && chosen.start >= range.start && chosen.end <= range.end;
   const selectedCount = useMemo(() => valid
     ? analysisMessages(messages, { start: chosen.start, end: chosen.end }).length : 0,
   [valid, chosen.start, chosen.end, messages]);
   const presets = [{ label: '最近 30 天', days: 30 }, { label: '最近 90 天', days: 90 }, { label: '全部日期', days: 0 }];
-  if (!onAnalyze && !events && !analysisNotice) return null;
+  const byRange = new Map<string, { range: DateRange; batches: ContactEvent[][] }>();
+  for (const entry of entries) {
+    const key = contactAnalysisRangeKey(entry.range);
+    const existing = byRange.get(key);
+    if (existing) existing.batches.push(entry.events);
+    else byRange.set(key, { range: entry.range, batches: [entry.events] });
+  }
+  const filter = byRange.has(historyRange) ? historyRange : '';
+  const allIndexed = indexContactEvents(entries.length ? entries.map(entry => entry.events) : events ? [events] : []);
+  const indexed = filter ? indexContactEvents(byRange.get(filter)?.batches ?? []) : allIndexed;
+  const links = new Map<string, string>();
+  const included = new Set(journalEventIds);
+  for (const { aliases } of allIndexed) {
+    const link = aliases.find(id => included.has(id));
+    if (link) for (const alias of aliases) links.set(alias, link);
+  }
+  if (!onAnalyze && !events && !entries.length && !analysisNotice) return null;
   return <section className="panel profile-analysis-panel profile-events" aria-labelledby="profile-events-title" aria-busy={analysisBusy || undefined}>
     <header className="section-heading">
       <div>
         <h2 id="profile-events-title">我们之间的事</h2>
-        {analysisRange && <p className="profile-stat-description">{analysisRange.start} 至 {analysisRange.end}</p>}
+        {analysisRange && byRange.size < 2 && <p className="profile-stat-description">{analysisRange.start} 至 {analysisRange.end}</p>}
       </div>
       {onAnalyze && <button type="button" className="button" disabled={!messages.length || analysisBusy} aria-expanded={open}
         aria-controls="profile-analysis-range" onClick={() => setOpen(value => !value)}>{analysisBusy ? '正在整理…' : open ? '收起日期' : events ? '重新分析' : '分析这段聊天'}</button>}
     </header>
     {open && onAnalyze && <form id="profile-analysis-range" className="profile-analysis-form" onSubmit={event => {
       event.preventDefault();
-      if (!analysisBusy && selectedCount) onAnalyze(chosen.start, chosen.end);
+      if (!analysisBusy && selectedCount) {
+        if (filter) showHistory(contactAnalysisRangeKey(chosen));
+        onAnalyze(chosen.start, chosen.end);
+      }
     }}>
       <p>确认后会将所选日期内的聊天发送给已配置的模型。<a href="#settings">模型设置</a></p>
       <div className="profile-analysis-presets" role="group" aria-label="快捷日期范围">
@@ -222,8 +252,21 @@ export function ContactEvents({
     {analysisNotice && <p className="profile-analysis-notice" role="status">{analysisNotice}
       {analysisNotice.includes('生成上限') && <> <a className="profile-text-action" href="#settings/generation-limits" target="_blank" rel="noopener">调整生成上限</a></>}
     </p>}
-    {!!events?.length && <div className="profile-event-grid">{events.map(event => {
+    {byRange.size > 1 && <label className="profile-event-history">
+      <span>已整理的日期</span>
+      <select value={filter} onChange={event => {
+        showHistory(event.target.value);
+        setSelectedRange(null);
+        setSelectedPreset(null);
+      }}>
+        <option value="">全部已整理日期</option>
+        {[...byRange].map(([key, { range }]) =>
+          <option key={key} value={key}>{range.start} 至 {range.end}</option>)}
+      </select>
+    </label>}
+    {indexed.length > 0 && <div className="profile-event-grid">{indexed.map(({ event }) => {
       const sources = event.sourceIds.flatMap(id => byId.get(id) ?? []);
+      const journalId = links.get(event.id);
       return <article className="profile-event" key={event.id}>
         <div className="profile-event-labels"><span>{categories[event.category]}</span><span>{eventStates[event.status]}</span></div>
         <h3>{event.title}</h3>
@@ -235,12 +278,12 @@ export function ContactEvents({
               <span>{message.text}</span></div><ChevronRight size={17} aria-hidden="true" />
           </button></li>)}</ul>
         </details>}
-        {onOpenEventJournal && journalEventIds?.includes(event.id) && <button type="button" className="profile-text-action"
-          onClick={() => onOpenEventJournal(event.id)}>查看回忆册章节<ChevronRight size={15} aria-hidden="true" /></button>}
+        {onOpenEventJournal && journalId && <button type="button" className="profile-text-action"
+          onClick={() => onOpenEventJournal(journalId)}>查看回忆册章节<ChevronRight size={15} aria-hidden="true" /></button>}
       </article>;
     })}</div>}
-    {!events?.length && !analysisBusy && !analysisNotice && <p className="profile-events-empty">
-      {events ? '这段对话暂未找到可引用的事件，可以试试其他日期。' : '整理一起做过的事、反复提起的约定和那些日常小事。'}
+    {!indexed.length && !analysisBusy && !analysisNotice && <p className="profile-events-empty">
+      {events || entries.length ? '这段对话暂未找到可引用的事件，可以试试其他日期。' : '整理一起做过的事、反复提起的约定和那些日常小事。'}
     </p>}
   </section>;
 }

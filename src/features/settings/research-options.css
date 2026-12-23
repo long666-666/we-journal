@@ -1,0 +1,13 @@
+.rs-options { display:grid; gap:15px; min-width:0; margin-top:14px; }
+.rs-options-grid,.rs-options-switches { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr)); gap:14px; }
+.rs-options-switches { grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr)); padding-top:14px; border-top:1px solid var(--line); }
+.rs-options label,.rs .rs-form .rs-options label { display:grid; min-width:0; align-content:start; gap:5px; color:var(--text); font-weight:550; font-size:.9rem; }
+.rs-options .rs-options-switches label,.rs .rs-options .rs-options-switches label { grid-template-columns:18px minmax(0,1fr); align-items:start; gap:8px; cursor:pointer; }
+.rs-options input[type=number],.rs .rs-form .rs-options input[type=number] { color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:8px; width:100%; min-width:0; margin:0; padding:8px 10px; font-size:.97rem; }
+.rs-options input[type=checkbox],.rs .rs-form .rs-options input[type=checkbox] { width:16px; height:16px; margin:3px 0 0; accent-color:var(--accent); }
+.rs-options label small,.rs .rs-form .rs-options label small,.rs-options p,.rs-options footer span { display:block; margin:0; color:var(--muted); font-size:.81rem; line-height:1.6; font-weight:400; }
+.rs-options .rs-options-switches small { padding-top:3px; }
+.rs-options footer { display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:flex-end; }
+.rs-options footer span { flex:1 1 130px; }
+.rs-options footer span[role=alert] { color:#a33224; }
+.rs-options footer .button { font-size:.87rem; min-height:36px; padding:6px 10px; }

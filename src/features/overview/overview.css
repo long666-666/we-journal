@@ -146,6 +146,8 @@
 .profile-analysis-dates input { width: 100%; min-width: 0; }
 .profile-analysis-actions { justify-content: space-between; }
 .profile-analysis-actions output { color: var(--muted); font-size: .85rem; }
+.profile-event-history { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 12px; font-size: .88rem; color: var(--muted); }
+.profile-event-history select { max-width: 100%; }
 .profile-event-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 295px), 1fr)); align-items: start; gap: 9px; margin-top: 15px; }
 .profile-event { min-width: 0; padding: 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
 .profile-event-labels { display: flex; flex-wrap: wrap; gap: 7px; color: var(--muted); font-size: .78rem; }

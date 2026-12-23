@@ -14,6 +14,11 @@ export function isSystemMessage({ text }: Pick<Message, 'text'>) {
     || withdrawNotice.test(value)
 }
 
+/** Retain short replies and emoji as conversational context. */
+export function hasChatText(message: Pick<Message,'text'>) {
+  return !!message.text.trim() && !isSystemMessage(message) && !mediaOnly.test(message.text.trim())
+}
+
 /** Return whether a message can be a stand-alone excerpt or a source of keywords. */
 export function isEditorialMessage(message: Pick<Message, 'text'>) {
   const text = message.text.normalize('NFKC').trim()

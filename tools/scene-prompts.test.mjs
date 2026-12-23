@@ -83,6 +83,17 @@ test('a theme found only in background information cannot authorize an unrelated
   await assert.rejects(prepareStoryVisualPrompt({ ...chapter, characterContext: '喜欢滑雪' }, signal), /原文依据/)
 })
 
+test('both providers receive known casting even when the planner omits it, including same-gender friends', async t => {
+  const requests = provider(t, { decision: 'generate', evidence: '蛊真人', prompt: '两位好友对着大纲讨论。' })
+  const characterContext = '我/self：性别男，大学生。好友/other：性别男，短发。'
+  const plan = await prepareStoryVisualPrompt({ ...chapter, characterContext }, signal)
+  await generateStoryVisualImage(plan.prompt, signal)
+  assert.match(requests[1].prompt, /叙述者为男性，好友为男性。两人同时出现时均为男性/)
+  assert.doesNotMatch(requests[1].prompt, /self|other|大学生|短发/)
+  const mixed = await prepareStoryVisualPrompt({ ...chapter, characterContext: '我/self：性别女。好友/other：性别未确定。' }, signal)
+  assert.match(mixed.prompt, /叙述者为女性，好友性别未确定，只用中性背影/)
+})
+
 test('explicit cover generation keeps transparent standalone artwork separate from scenes', async t => {
   const requests = provider(t, { prompt: '一枚红色邮票。' })
   const plan = await prepareStoryVisualPrompt({ purpose: 'journal-cover', title: '封面物件',

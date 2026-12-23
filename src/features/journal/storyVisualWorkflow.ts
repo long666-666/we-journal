@@ -90,6 +90,8 @@ export async function runStoryVisual(section: JournalSection, options: {
   id: string
   direction: string
   characterContext: string
+  reference?: string
+  original?:StoryVisual
   signal: AbortSignal
   onStep: (step: Step) => void
 }): Promise<StoryVisual | undefined> {
@@ -112,8 +114,12 @@ export async function runStoryVisual(section: JournalSection, options: {
   try {
     signal.throwIfAborted()
     onStep(step)
-    setWorkflowStep(id, step, 'running', '结合双方的历史背景，提炼这个故事的主场景。')
-    const plan = await post('/api/images/story-prompt', {
+    setWorkflowStep(id, step, 'running', options.original?'准备原图与修改要求。':'结合双方的历史背景，提炼这个故事的主场景。')
+    const plan = options.original?{
+      kind:'object',decision:'generate',summary:'在原图上修改，保留未指定的内容。',
+      objectPlacement:options.original.kind==='object'?options.original.objectPlacement:'inline',
+      prompt:['修改要求：'+direction.trim(),'尽量保持原图的构图、角色与比例。',options.characterContext].filter(Boolean).join('\n'),
+    }:await post('/api/images/story-prompt', {
       title: section.title,
       purpose: 'journal-scene', characterContext: options.characterContext,
       paragraphs: section.entries.map(entry => entry.text.trim()).filter(Boolean).slice(0, 6).map(text => text.slice(0, 900)),
@@ -130,14 +136,19 @@ export async function runStoryVisual(section: JournalSection, options: {
       (plan.objectPlacement !== 'side' && plan.objectPlacement !== 'inline')) {
       throw new Error('模型未返回有效的场景插画提示词。')
     }
-    setWorkflowStep(id, 'prompt', 'done', plan.summary, plan.prompt)
+    setWorkflowStep(id, 'prompt', 'done', plan.summary, options.original ? direction.trim() : plan.prompt)
 
     step = 'image'
     onStep(step)
-    setWorkflowStep(id, step, 'running', '生成故事场景插画。')
-    const generated = await post('/api/images/generate', { prompt: plan.prompt, size: '1024x1024', purpose: 'journal-scene' }, signal)
+    setWorkflowStep(id, step, 'running', options.original?'正在基于原图修改。':'生成故事场景插画。')
+    const reference=options.reference
+    const prompt=plan.prompt+(reference?'\n人物参考图中是好友（other），不是叙述者。只有画面涉及好友时才使用其外观。':'')
+    const generated = await post(options.original?'/api/images/edit':'/api/images/generate', {
+      prompt,...(options.original?{image:options.original.artwork}:{size:'1024x1024',purpose:'journal-scene'}),
+      ...(reference?{references:[reference]}:{}),
+    },signal)
     const raster = await decodeReference(generated.image, signal)
-    const visual = objectArtwork(raster, plan.objectPlacement, true)
+    const visual = options.original?{...options.original,artwork:chapterArtwork(raster)}:objectArtwork(raster, plan.objectPlacement, true)
     let preview = draw(raster, 240).toDataURL('image/webp', .68)
     if (preview.length > 24_576) preview = draw(raster, 144).toDataURL('image/webp', .6)
     if (preview.length <= 24_576) updateWorkflow(id, { preview })

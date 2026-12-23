@@ -137,6 +137,7 @@ export function Dashboard({ archive, demo, onOpenContact, onOpenJournal }: { arc
 }
 
 interface ContactProfileProps {
+  background?: React.ReactNode;
   contact: Contact;
   messages: Message[];
   onOpenChat: (id?: string) => void;
@@ -154,7 +155,7 @@ interface ContactProfileProps {
 
 export function ContactProfile({
   contact, messages, onOpenChat, onOpenJournal, analysisBusy, events, analysisRange, analysisNotice,
-  onAnalyze, affinity, onAffinity, journalEventIds, onOpenEventJournal,
+  onAnalyze, affinity, onAffinity, journalEventIds, onOpenEventJournal, background,
 }: ContactProfileProps) {
   const metrics = useMemo(() => contactMetrics(messages), [messages]);
   const byDay = useMemo(() => {
@@ -183,6 +184,7 @@ export function ContactProfile({
     </div>
     {contact.kind === 'private' && <>
       <Affinity score={affinity} onSave={onAffinity} />
+      {background}
       <ChatRhythm metrics={metrics} contactName={contact.name} messages={messages} onOpenChat={onOpenChat} />
       <ContactEvents contact={contact} messages={messages} analysisBusy={analysisBusy} events={events} analysisRange={analysisRange}
         analysisNotice={analysisNotice} onAnalyze={onAnalyze} onOpenChat={onOpenChat} journalEventIds={journalEventIds}

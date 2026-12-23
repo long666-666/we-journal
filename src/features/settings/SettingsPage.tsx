@@ -1,10 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { FolderOpen, RefreshCw, Unplug } from 'lucide-react';
 import GenerationLimits from './GenerationLimits';
+import ResearchOptions from '../research/ResearchOptions';
 import WorkflowLogs from './WorkflowLogs';
 import './settings.css';
 
 interface SettingsPageProps {
+  demo: boolean;
+  background?: React.ReactNode;
   sourceNames: string[];
   autoSync: boolean;
   canConnect: boolean;
@@ -217,7 +220,7 @@ function ModelApiCard({ kind }: { kind: keyof typeof apiCards }) {
 
 export default function SettingsPage({
   sourceNames, autoSync, canConnect, updating, onImport, onConnect, onRefresh, onDisconnect, onToggleSync, contactCount, messageCount,
-  openGenerationLimits,
+  openGenerationLimits, background, demo,
 }: SettingsPageProps) {
   const connected = sourceNames.length > 0;
 
@@ -258,9 +261,17 @@ export default function SettingsPage({
       {!canConnect && <p className="preferences-muted-note">此浏览器可通过「导入聊天」读取文件。</p>}
     </section>
     <GenerationLimits openOnEntry={openGenerationLimits} />
+    <section className="panel preferences-card" aria-labelledby="preferences-research">
+      <header className="preferences-card-header">
+        <div><h2 id="preferences-research">Skill 分析 · 研究预算</h2>
+          <p>控制每份研究的阅读、补查和写作用量。设置保存在此浏览器，下次运行时生效。</p></div>
+      </header>
+      <ResearchOptions />
+    </section>
+    {background}
     <ModelApiCard kind="text" />
     <ModelApiCard kind="image" />
-    <WorkflowLogs />
+    <WorkflowLogs demo={demo} />
     <section className="panel preferences-card preferences-about" aria-labelledby="preferences-about"><h2 id="preferences-about">关于本项目</h2></section>
   </div>;
 }

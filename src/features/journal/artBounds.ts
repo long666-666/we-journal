@@ -127,7 +127,7 @@ async function measureArtwork(source: string): Promise<ArtScan> {
   }
 }
 
-export function useArtBounds(sections: JournalSection[]): ReadonlyMap<string, ArtBounds> {
+export function useArtBounds(sections: Pick<JournalSection,'id'|'visual'|'artCrop'>[]): ReadonlyMap<string, ArtBounds> {
   const cache = useRef(new Map<string, Promise<ArtScan>>())
   const [measured, setMeasured] = useState(new Map<string, ArtScan>())
 

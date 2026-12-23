@@ -55,15 +55,30 @@ export const readStoryVisualJob = (id: string, signal: AbortSignal) =>
 
 export const createStoryVisualJob = (
   contactId: string, bookTitle: string, direction: string, sections: JournalSection[], signal: AbortSignal,
-  characterContext = '', force = false,
-) =>
-  request<StoryVisualJob>('', signal, {
+  characterContext = '', force = false, sectionContexts?: readonly string[],
+  sectionReferences?: readonly (string | undefined)[],
+) => {
+  let portraitReference: string | undefined
+  const referenceSectionIds: string[] = []
+  for (const [index, section] of sections.entries()) {
+    const reference = sectionReferences?.[index]
+    if (!reference) continue
+    if (portraitReference && reference !== portraitReference) {
+      return Promise.reject(new Error('每批配图只能使用同一张确认过的人物参考图。'))
+    }
+    portraitReference = reference
+    referenceSectionIds.push(section.id)
+  }
+  return request<StoryVisualJob>(portraitReference ? '/with-portrait' : '', signal, {
     contactId, bookTitle, direction, characterContext: characterContext.trim().slice(0, 1000), force,
-    sections: sections.map(({ id, title, entries, accentText }) => ({
+    ...(portraitReference && { portraitReference, referenceSectionIds }),
+    sections: sections.map(({ id, title, entries, accentText }, index) => ({
       id, title: title.trim() || '未命名章节', accentText,
+      ...(sectionContexts && { characterContext: sectionContexts[index]?.trim().slice(0, 1000) ?? '' }),
       entries: entries.map(({ text }) => ({ text: text.trim().slice(0, 900) })).filter(({ text }) => text).slice(0, 6),
     })),
   })
+}
 
 export const changeStoryVisualJob = (id: string, action: 'retry' | 'cancel', signal: AbortSignal) =>
   request<StoryVisualJob>('/' + encodeURIComponent(id) + '/' + action, signal, {})
@@ -75,6 +90,14 @@ export const readVisualChapter = (jobId: string, sectionId: string, signal: Abor
   request<VisualChapterAsset>('/' + encodeURIComponent(jobId) + '/chapters/' + encodeURIComponent(sectionId), signal)
 
 export const isVisualJobActive = ({ status }: StoryVisualJob) => status === 'queued' || status === 'running'
+
+export function visualQueueSummary(job: StoryVisualJob) {
+  if (!isVisualJobActive(job)) return ''
+  const active = job.sections.filter(section => section.status === 'running')
+  const images = active.filter(section => section.step === 'image').length
+  const queued = job.sections.filter(section => section.status === 'queued').length
+  return ' · ' + active.length + ' 章处理中（' + images + ' 章生图中） · ' + queued + ' 章排队'
+}
 
 export const visualJobStateLabel: Record<StoryVisualJob['status'], string> = {
   queued: '配图已排队', running: '后台配图中', completed: '配图任务已完成',
