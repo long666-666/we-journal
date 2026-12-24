@@ -3,6 +3,8 @@ import { ChevronRight, Heart, Link2 } from 'lucide-react';
 import { formatDay } from '../../domain/archive';
 import { analysisMessages, contactAnalysisRangeKey, indexContactEvents, readContactAnalyses, type ContactEvent, type DateRange } from '../../domain/contactEvents';
 import { contactMetrics } from '../../domain/contactMetrics';
+import { estimateSelection } from '../../domain/journalEstimate';
+import { formatWorkEstimate } from '../../domain/workEstimate';
 import type { Contact, Message } from '../../domain/types';
 import { ContactTopics, useTopicModule } from './ContactTopics';
 
@@ -192,9 +194,11 @@ export function ContactEvents({
     try { sessionStorage.setItem(filterKey, key); } catch { /* The filter still works in this view. */ }
   }
   const valid = Boolean(chosen.start && chosen.end) && chosen.start <= chosen.end && chosen.start >= range.start && chosen.end <= range.end;
-  const selectedCount = useMemo(() => valid
-    ? analysisMessages(messages, { start: chosen.start, end: chosen.end }).length : 0,
+  const selectedRows = useMemo(() => valid
+    ? analysisMessages(messages, { start: chosen.start, end: chosen.end }) : [],
   [valid, chosen.start, chosen.end, messages]);
+  const selectedCount = selectedRows.length;
+  const estimate = useMemo(() => open && selectedCount ? estimateSelection(selectedRows,true) : undefined, [open,selectedRows,selectedCount]);
   const presets = [{ label: '最近 30 天', days: 30 }, { label: '最近 90 天', days: 90 }, { label: '全部日期', days: 0 }];
   const byRange = new Map<string, { range: DateRange; batches: ContactEvent[][] }>();
   for (const entry of entries) {
@@ -230,6 +234,7 @@ export function ContactEvents({
       }
     }}>
       <p>确认后会将所选日期内的聊天发送给已配置的模型。<a href="#settings">模型设置</a></p>
+      {estimate && <p aria-live="polite">{formatWorkEstimate(estimate)}</p>}
       <div className="profile-analysis-presets" role="group" aria-label="快捷日期范围">
         {presets.map(preset => {
           const next = recentRange(range, preset.days);

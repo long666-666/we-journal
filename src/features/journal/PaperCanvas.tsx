@@ -1,13 +1,17 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent,
   type PointerEvent, type ReactNode } from 'react'
 import { MoveDiagonal, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
 import type { JournalTheme } from '../../domain/journalTheme'
-import type { JournalDraft, PaperPlacement, PaperPlacements } from './draft'
+import type { JournalDraft, PaperNote, PaperPlacement, PaperPlacements } from './draft'
+import type { JournalPage } from './layout'
+import { newNote, NoteComposer, type NoteTarget } from './PaperNotes'
 
 export type PaperObject = {
   id: string
   label: string
   sectionId?: string
+  noteId?: string
   removal?: 'accent' | 'closing' | 'story-note' | { entryId: string }
 }
 
@@ -16,6 +20,7 @@ export interface PaperEditing {
   select: (object: PaperObject | null) => void
   place: (object: PaperObject, placement: PaperPlacement) => void
   remove: (object: PaperObject) => void
+  writeNote: (target: NoteTarget) => void
 }
 
 const defaultPlacement: PaperPlacement = { x: 0, y: 0, scale: 1 }
@@ -77,6 +82,10 @@ export function paperId(...parts: string[]) {
   return JSON.stringify(parts)
 }
 
+export function noteObject({ sectionId, note }: NoteTarget): PaperObject {
+  return { id: paperId('personal-note', note.id), sectionId, label: '我的手记', noteId: note.id }
+}
+
 function luminance(hex: string) {
   const [red, green, blue] = [1, 3, 5].map(offset => {
     const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255
@@ -104,7 +113,7 @@ function themeProperties(theme: JournalTheme): CSSProperties {
   } as CSSProperties
 }
 
-export function PaperCanvas({ label, variant, placements, editor, theme, children, paperStock, folio }: {
+export function PaperCanvas({ label, variant, placements, editor, theme, children, paperStock, folio, content, coverNotes }: {
   label: string
   variant: 'cover' | 'story'
   placements?: PaperPlacements
@@ -112,10 +121,17 @@ export function PaperCanvas({ label, variant, placements, editor, theme, childre
   theme?: JournalTheme
   paperStock?: JournalDraft['paperStock']
   folio?: number
+  content?: JournalPage
+  coverNotes?: PaperNote[]
   children: (bind: Bind) => ReactNode
 }) {
   const page = useRef<HTMLElement>(null)
   const gesture = useRef<Gesture | null>(null)
+  const blank = useRef<{ pointerId: number; x: number; y: number } | null>(null)
+  const [writing, setWriting] = useState<NoteTarget>()
+  const notes: NoteTarget[] = content
+    ? content.sections.flatMap(part => (part.notes ?? []).map(note => ({ note, sectionId: part.sectionId })))
+    : (coverNotes ?? []).map(note => ({ note }))
   const [preview, setPreview] = useState<{ id: string; placement: PaperPlacement } | null>(null)
   const [outline, setOutline] = useState<Rect | null>(null)
   const selection = editor?.selection
@@ -139,6 +155,7 @@ export function PaperCanvas({ label, variant, placements, editor, theme, childre
     if (!editor || !page.current || event.button !== 0 || gesture.current) return
     event.stopPropagation()
     event.preventDefault()
+    blank.current = null
     editor.select(object)
     target.focus({ preventScroll: true })
     gesture.current = {
@@ -154,20 +171,41 @@ export function PaperCanvas({ label, variant, placements, editor, theme, childre
   function move(event: PointerEvent<HTMLElement>, finish = false) {
     const action = gesture.current
     if (!action || action.pointerId !== event.pointerId) return
-    const next = changedPlacement(action, event.clientX - action.start.x, event.clientY - action.start.y)
+    const dx = event.clientX - action.start.x, dy = event.clientY - action.start.y
+    const tap = action.mode === 'move' && action.object.noteId && Math.hypot(dx, dy) < 4
+    const next = changedPlacement(action, dx, dy)
     if (finish) {
       gesture.current = null
       setPreview(null)
-      if (!isSamePlacement(next, action.placement)) editor?.place(action.object, next)
+      if (tap) setWriting(notes.find(value => value.note.id === action.object.noteId))
+      else if (!isSamePlacement(next, action.placement)) editor?.place(action.object, next)
     } else {
       setPreview({ id: action.object.id, placement: next })
     }
   }
 
   function cancel(event: PointerEvent<HTMLElement>) {
+    if (blank.current?.pointerId === event.pointerId) blank.current = null
     if (gesture.current?.pointerId !== event.pointerId) return
     gesture.current = null
     setPreview(null)
+  }
+
+  function emptyPress(event: PointerEvent<HTMLElement>) {
+    if (!event.isPrimary || event.button !== 0 || gesture.current ||
+      (event.target as Element).closest('[data-paper-object],button,a,.journal-date,.journal-entries__page-number,.journal-cover__brand')) return
+    editor?.select(null)
+    blank.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
+  }
+
+  function release(event: PointerEvent<HTMLElement>) {
+    const start = blank.current
+    blank.current = null
+    if (gesture.current) { move(event, true); return }
+    if (page.current && start?.pointerId === event.pointerId &&
+      Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) {
+      setWriting(newNote(page.current, content, start.x, start.y))
+    }
   }
 
   function resize(event: PointerEvent<HTMLButtonElement>) {
@@ -177,6 +215,11 @@ export function PaperCanvas({ label, variant, placements, editor, theme, childre
 
   function adjustByKeyboard(event: KeyboardEvent<HTMLElement>, object: PaperObject) {
     if (!editor || !page.current) return
+    if (object.noteId && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault()
+      setWriting(notes.find(value => value.note.id === object.noteId))
+      return
+    }
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
       editor.remove(object)
@@ -221,17 +264,34 @@ export function PaperCanvas({ label, variant, placements, editor, theme, childre
     }
   }
 
-  return (
+  return <>
     <article className={`journal-paper journal-paper--${variant}${editor ? ' journal-paper--editing' : ''}`} ref={page} aria-label={label}
       data-theme={theme?.motif} data-heading-style={theme?.headingStyle} data-title-align={theme?.titleAlign}
       data-stock={paperStock} data-folio={folio === undefined ? undefined : folio % 2 ? 'odd' : 'even'}
       data-date-style={theme?.dateStyle} style={theme ? themeProperties(theme) : undefined}
-      onPointerDown={editor ? () => editor.select(null) : undefined}
+      tabIndex={editor ? 0 : undefined}
+      aria-keyshortcuts={editor ? 'Enter' : undefined}
+      onKeyDown={editor ? event => {
+        if (event.key !== 'Enter' || event.target !== event.currentTarget) return
+        event.preventDefault()
+        const rect = event.currentTarget.getBoundingClientRect()
+        setWriting(newNote(event.currentTarget, content, rect.left + rect.width * .1, rect.top + rect.height * .8))
+      } : undefined}
+      onPointerDown={editor ? emptyPress : undefined}
       onPointerMove={editor ? move : undefined}
-      onPointerUp={editor ? (event) => move(event, true) : undefined}
+      onPointerUp={editor ? release : undefined}
       onPointerCancel={editor ? cancel : undefined}
       onLostPointerCapture={editor ? cancel : undefined}>
       {children(bind)}
+      {notes.map(target => {
+        const { note } = target
+        return <div key={note.id} className="journal-personal-note" data-personal-note={note.id} data-ink={note.ink}
+          role={editor ? 'button' : 'note'}
+          title={editor ? '点按修改手记，拖动调整位置' : undefined}
+          {...bind(noteObject(target), { left: note.x + 'cqw', top: note.y + 'cqw', width: note.width + 'cqw' })}>
+          {note.text}
+        </div>
+      })}
       {selection && outline && editor && (
         <div className="journal-paper-selection" style={{ left: outline.x, top: outline.y, width: outline.width, height: outline.height }}>
           <button type="button" className="journal-paper-selection__remove" aria-label={'删除' + selection.label}
@@ -241,5 +301,9 @@ export function PaperCanvas({ label, variant, placements, editor, theme, childre
         </div>
       )}
     </article>
-  )
+    {editor && writing && page.current && createPortal(<NoteComposer target={writing} paper={page.current}
+      scale={placements?.[noteObject(writing).id]?.scale ?? 1}
+      onRemove={() => { editor.remove(noteObject(writing)); setWriting(undefined) }}
+      onClose={() => setWriting(undefined)} onApply={value => { editor.writeNote(value); setWriting(undefined) }}/>, document.body)}
+  </>
 }

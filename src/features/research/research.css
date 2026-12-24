@@ -199,6 +199,7 @@
 .rs-counts strong { color:#382e26; font:600 1.18rem/1.42 Georgia,var(--book-serif); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .rs-counts>div:nth-child(2) strong { color:var(--accent-ink); }
 .rs-counts small { font-size:.83rem; }
+.rs .rs-work-estimate { margin-top:12px; font-size:.9rem; line-height:1.65; font-weight:550; color:#744528; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .rs-estimate-text { display:grid; gap:6px; border-top:1px solid var(--line); padding-top:10px; margin-top:10px; }
 .rs-estimate-text :is(p,summary),.rs .rs-run-progress :is(summary,p,li) { line-height:1.65; font-size:.86rem; }
 .rs-estimate-text summary,.rs-run-progress summary { cursor:pointer; color:var(--accent-ink); }

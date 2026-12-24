@@ -3,6 +3,8 @@ import type { JournalSection } from '../features/journal/draft'
 export type StoryVisualStep = 'prompt' | 'image' | 'layout'
 export type StoryVisualChapter = {
   id: string
+  aliases?: string[]
+  sourceSectionId?: string
   title: string
   status: 'queued' | 'running' | 'completed' | 'skipped' | 'failed' | 'cancelled'
   step?: StoryVisualStep
@@ -11,10 +13,12 @@ export type StoryVisualChapter = {
   hasPrompt?: boolean
   hasImage?: boolean
   prompt?: string
+  updatedAt?: string
 }
 
 export type StoryVisualJob = {
   id: string
+  recoveredFrom?: string
   contactId: string
   bookTitle?: string
   status: 'queued' | 'running' | 'completed' | 'partial' | 'failed' | 'cancelled'
@@ -49,6 +53,23 @@ async function request<T>(path: string, signal: AbortSignal, body?: object): Pro
 
 export const listStoryVisualJobs = (contactId: string | undefined, signal: AbortSignal) =>
   request<{ jobs: StoryVisualJob[] }>(contactId === undefined ? '' : '?contactId=' + encodeURIComponent(contactId), signal)
+
+// A notification only invalidates the cached snapshot. Keep the reader's
+// periodic refresh for previous server versions and jobs leased by another process.
+export function subscribeStoryVisualJobs(contactId: string | undefined, onChange: () => void): () => void {
+  if (typeof EventSource === 'undefined') return () => {}
+  try {
+    const filter = contactId === undefined ? '' : '?contactId=' + encodeURIComponent(contactId)
+    const events = new EventSource(endpoint + '/events' + filter)
+    events.onmessage = onChange
+    return () => {
+      events.onmessage = null
+      events.close()
+    }
+  } catch {
+    return () => {}
+  }
+}
 
 export const readStoryVisualJob = (id: string, signal: AbortSignal) =>
   request<StoryVisualJob>('/' + encodeURIComponent(id), signal)

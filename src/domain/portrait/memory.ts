@@ -54,13 +54,14 @@ export function splitRows(messages:Message[]) {
   return rows
 }
 export type Batch={targets:Piece[];rows:Piece[]}
+export const portraitBatchLimits={targets:260,chars:16_000} as const
 export function makeBatches(all:Piece[],done?:Set<string>) {
   const batches:Batch[]=[]
   let batch:Batch|undefined,volume=0
   for(let i=0;i<all.length;i++) {
     const row=all[i]
     if(done?.has(row.key)) {batch=undefined;continue}
-    if(!batch || batch.targets.length>=260 || volume+row.text.length>16000) {
+    if(!batch || batch.targets.length>=portraitBatchLimits.targets || volume+row.text.length>portraitBatchLimits.chars) {
       const before=all.slice(Math.max(0,i-3),i).filter(p=>p.text.length<=600)
       batch={targets:[],rows:[...before]}
       batches.push(batch)

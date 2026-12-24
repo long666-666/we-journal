@@ -1,0 +1,58 @@
+.journal-paper .journal-entries__entry p span > i { font-style: normal; }
+.journal-paper--editing { cursor: text; }
+/* A short final line has usable whitespace to its right. Keep just the actual
+   glyphs (and date tag) as the paragraph's drag handle. */
+.journal-paper--editing .journal-entries__entry[data-paper-object] { pointer-events: none; }
+.journal-paper--editing .journal-entries__entry :is(.journal-entries__date, p span > i) { pointer-events: auto; }
+
+:is(.journal-personal-note, .journal-note-dialog [data-ink])[data-ink="blue"] { --note-ink: #295c85; }
+:is(.journal-personal-note, .journal-note-dialog [data-ink])[data-ink="rust"] { --note-ink: #9f4031; }
+:is(.journal-personal-note, .journal-note-dialog [data-ink])[data-ink="green"] { --note-ink: #346247; }
+:is(.journal-personal-note, .journal-note-dialog [data-ink])[data-ink="graphite"] { --note-ink: #4d443f; }
+
+.journal-personal-note {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  margin: 0;
+  padding: .12cqw .5cqw .28cqw 1.38cqw;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--note-ink, #295c85);
+  font: 500 3.25cqw / 1.46 "Journal WenKai", "KaiTi", "STKaiti", serif;
+  border-left: .24cqw solid color-mix(in srgb, currentColor 40%, transparent);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.journal-paper[data-theme] .journal-personal-note {
+  color: color-mix(in srgb, var(--theme-ink) 68%, var(--note-ink, #295c85));
+}
+.journal-paper:has(.journal-sources) .journal-personal-note { z-index: 0; }
+.journal-paper--editing .journal-personal-note[data-paper-selected] { z-index: 6; }
+.journal-note-dialog.wj-action { width: min(29rem, 94vw); padding: clamp(16px, 4vw, 24px); }
+.journal-note-dialog.wj-action textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 6.6rem;
+  max-height: 38dvh;
+  padding: .9rem 1rem;
+  background: repeating-linear-gradient(0deg, transparent 0 calc(1.7em - 1px), #d6c0a936 calc(1.7em - 1px) 1.7em) 0 .7rem / 100% 1.7em, #fffaf0;
+  font: 500 1.19rem / 1.7 "Journal WenKai", "KaiTi", "STKaiti", serif;
+  color: var(--note-ink);
+}
+.journal-note-inks { display: flex; align-items: center; gap: .68rem; color: #79685b; font-size: .83rem; }
+.journal-note-inks button {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  background: var(--note-ink);
+  color: white;
+  border: 0;
+  padding: 0;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+}
+.journal-note-inks button[aria-pressed="true"] { outline: 1.5px solid var(--note-ink); outline-offset: 2px; }
+.journal-note-dialog.wj-action footer { justify-content: flex-end; }
+.journal-note-dialog .journal-note-delete { margin-right: auto; color: #a33c2a; }

@@ -25,6 +25,10 @@
 .workflow-logs__state[data-state='done'] { color: #365f42; background: #edf5e9; border-color: #d3e4cd; }
 .workflow-logs__state[data-state='failed'] { color: #a33224; background: #fff0e9; border-color: #f1ccbd; }
 .workflow-logs__range { margin: 0 .8rem; }
+.workflow-logs__forecast { display:flex; flex-wrap:wrap; gap:.2rem .65rem; font-size:.86rem; color:var(--text); background:var(--bg); margin:.65rem .8rem; padding:.65rem .8rem; border-radius:.55rem; line-height:1.6; font-variant-numeric:tabular-nums; }
+.workflow-logs__forecast b { color:var(--accent-hover); }
+.workflow-logs__forecast span { overflow-wrap:anywhere; }
+.workflow-logs__forecast small { flex-basis:100%; color:var(--muted); font-size:.8rem; }
 .workflow-logs__steps { list-style: none; margin: .55rem 0 0; padding: 0 .8rem .7rem; display: grid; gap: .12rem; }
 .workflow-logs__steps li { padding: .6rem 0 .45rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .workflow-logs__step-title { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }

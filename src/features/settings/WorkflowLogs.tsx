@@ -5,6 +5,7 @@ import { journalJobLabel, listJournalJobs, readJournalJobOptions, type JournalJo
 import { listStoryVisualJobs, readStoryVisualJob, readVisualChapter, visualJobStateLabel, visualStepLabels, visualQueueSummary,
   type StoryVisualJob } from '../../domain/storyVisualJobs';
 import { isImageResponse } from '../../domain/journalTheme';
+import { formatDuration, formatWorkEstimate, readVisualEstimate, type WorkEstimate } from '../../domain/workEstimate';
 import {
   readWorkflows, subscribeWorkflows, workflowSteps,
   type WorkflowLog, type WorkflowStepLog, type WorkflowStepStatus,
@@ -104,6 +105,23 @@ function combineWorkflows(localRuns: WorkflowLog[], jobs: JournalJob[]) {
   return [...runs, ...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
 }
 
+function Forecast({value, label='开始前预估', elapsedMs, startedAt, running=false, done, total}: {
+  value?:WorkEstimate;label?:string;elapsedMs?:number;startedAt?:number;running?:boolean;done?:number;total?:number
+}) {
+  if(!value || !Number.isFinite(value.seconds) || !Number.isFinite(value.inputTokens) || !Number.isFinite(value.outputTokens))return null
+  const elapsed = Math.max(0, Math.round((running && startedAt ? Date.now()-startedAt : elapsedMs??0)/1000))
+  const remaining = running && total && done && done < total && elapsed>0
+    ? Math.ceil(elapsed * (total-done) / done) : undefined
+  return <div className="workflow-logs__forecast">
+    <b>{label}</b><span>{formatWorkEstimate(value)}</span>
+    <small>{value.requests>0 && <>约 {value.requests} 次文本请求 · </>}
+      {value.calibrated?'已参考本机历史耗时':'按任务量估算'}
+      {elapsed>0 && <> · {running?'已用时':'用时'} {formatDuration(elapsed)}</>}
+      {!!remaining && <> · 按当前进度还需约 {formatDuration(remaining)}</>}
+    </small>
+  </div>
+}
+
 function VisualJobLog({ job }: { job: StoryVisualJob }) {
   const [details, setDetails] = useState<StoryVisualJob>();
   const [reference, setReference] = useState<{ sectionId: string; image: string }>();
@@ -133,12 +151,15 @@ function VisualJobLog({ job }: { job: StoryVisualJob }) {
   return <details className="workflow-logs__run">
     <summary>
       <span className="workflow-logs__run-title">
-        <strong>{job.bookTitle || '回忆册'} · {job.completed} 章有图 / {job.total} 章
+        <strong>{job.bookTitle || '回忆册'} · {job.recoveredFrom ? '已关联之前生成的 '+job.total+' 张插画' : job.completed+' 章有图 / '+job.total+' 章'}
           {!!job.skipped && ' · ' + job.skipped + ' 章纯文字'}{visualQueueSummary(job)}</strong>
         <time dateTime={job.createdAt}>{dateTime.format(new Date(job.createdAt))}</time>
       </span>
       <span className="workflow-logs__state" data-state={jobStatus}>{visualJobStateLabel[job.status]}</span>
     </summary>
+    <Forecast value={readVisualEstimate(job.id)} label="配图预估" startedAt={Date.parse(job.createdAt)}
+      running={job.status==='running'||job.status==='queued'} elapsedMs={Date.parse(job.updatedAt)-Date.parse(job.createdAt)}
+      done={job.completed+job.failed+(job.skipped??0)} total={job.total}/>
     {!updated && job.sections.some(section => section.hasPrompt) &&
       <button className="button workflow-logs__action" type="button" onClick={() => void loadDetails()}>读取实际提示词</button>}
     {error && <p className="workflow-logs__range" role="alert">{error}</p>}
@@ -147,7 +168,7 @@ function VisualJobLog({ job }: { job: StoryVisualJob }) {
         <div className="workflow-logs__step-title">
           <strong>{section.title}</strong>
           <small>{section.status === 'completed' ? '插画已就绪' : section.status === 'skipped' ? '保留纯文字' : section.status === 'queued' ? '排队' :
-            section.status === 'cancelled' ? '已停止' : (section.step ? visualStepLabels[section.step] : '配图') + (section.status === 'failed' ? '失败' : '')}</small>
+            section.status === 'cancelled' ? job.recoveredFrom?'已关联原图':'已停止' : (section.step ? visualStepLabels[section.step] : '配图') + (section.status === 'failed' ? '失败' : '')}</small>
         </div>
         {section.summary && <p>{section.summary}</p>}
         {section.error && <p>{section.error}</p>}
@@ -202,6 +223,7 @@ export default function WorkflowLogs({ demo }: { demo: boolean }) {
       <div>
         <h2 id="workflow-log-heading">后台日志</h2>
         <p>自动更新人物画像、Skill 分析、回忆册写稿和配图进度。</p>
+        <p>预估包含文本输入和输出，图片按张数另列。耗时受并发、排队和缓存影响，重试可能增加用量。实际计费以服务商账单为准。</p>
       </div>
       {!!total && <span className="preferences-state">{total} 次运行</span>}
     </header>
@@ -213,6 +235,8 @@ export default function WorkflowLogs({ demo }: { demo: boolean }) {
           <time dateTime={item.time}>{dateTime.format(Date.parse(item.time))}</time></span>
           <span className="workflow-logs__state" data-state={item.status}>{item.status==='cancelled'?'已停止':statuses[item.status]}</span>
         </summary>
+        <Forecast value={item.estimate} elapsedMs={item.elapsedMs} running={item.status==='running'} startedAt={Date.parse(item.time)}
+          done={item.done} total={item.total}/>
         <ol className="workflow-logs__steps"><li><p>{item.detail}</p>
           <a className="button" href={'#portraits/'+encodeURIComponent(item.contactId)}>查看人物画像</a>
           {item.status==='running'&&<button className="button" onClick={()=>stopPortrait(item.key)}>停止分析</button>}
@@ -226,6 +250,7 @@ export default function WorkflowLogs({ demo }: { demo: boolean }) {
           <time dateTime={item.time}>{dateTime.format(Date.parse(item.time))}</time></span>
           <span className="workflow-logs__state" data-state={item.status}>{item.status==='cancelled'?'已停止':statuses[item.status]}</span>
         </summary>
+        <Forecast value={item.estimate} elapsedMs={item.elapsedMs} running={item.status==='running'} startedAt={Date.parse(item.time)}/>
         <ol className="workflow-logs__steps">{item.history.map((line,j)=><li key={j}>{line}</li>)}
           {!!item.trace?.length&&<li><details className="workflow-logs__details">
             <summary>调查记录 · {item.trace.length} 项</summary>
@@ -253,6 +278,7 @@ export default function WorkflowLogs({ demo }: { demo: boolean }) {
       {runs.map((run, index) => {
         const status = overallStatus(run);
         const choosing = awaiting.has(run.jobId ?? run.id);
+        const options=readJournalJobOptions(run.jobId??run.id);
         return <details className="workflow-logs__run" key={run.id} open={index === 0}>
           <summary>
             <span className="workflow-logs__run-title">
@@ -262,6 +288,10 @@ export default function WorkflowLogs({ demo }: { demo: boolean }) {
             <span className="workflow-logs__state" data-state={status}>{choosing ? '待选材' : statuses[status]}</span>
           </summary>
           {run.range && <p className="workflow-logs__range">{run.range.start} 至 {run.range.end}</p>}
+          <Forecast label={options?.productionEstimate||choosing?'选材预估':'开始前预估'} value={options?.estimate??run.estimate}
+            running={status==='running'&&!choosing&&!options?.productionEstimate} startedAt={options?.startedAt??run.createdAt}/>
+          <Forecast label="成册预估（含所选配图）" value={options?.productionEstimate}
+            running={status==='running'&&!choosing} startedAt={options?.confirmedAt}/>
           <ol className="workflow-logs__steps">
             {workflowSteps.map(step => {
               const entry = run.steps[step];

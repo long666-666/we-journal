@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Check, LockKeyhole, Sparkles, X } from 'lucide-react'
 import type { Contact, Message } from '../../domain/types'
 import { blankMemory, type PortraitMemory, type usePortrait } from '../../domain/portraits'
+import { formatWorkEstimate } from '../../domain/workEstimate'
 
 export const kinds: Record<PortraitMemory['kind'], string> = {
   fact: '基础档案', impression: '人物印象', relationship: '相处方式', event: '共同经历',
@@ -117,15 +118,16 @@ export function EvidenceDialog({ memory, contact, messages, close, open }: {
   </PortraitDialog>
 }
 
-type AnalysisProps = Pick<ReturnType<typeof usePortrait>,'newCount'|'totalCount'|'estimatedBatches'|'fullBatches'> & {
+type AnalysisProps = Pick<ReturnType<typeof usePortrait>,'newCount'|'totalCount'|'estimatedBatches'|'fullBatches'|'estimateAnalysis'> & {
   contact: Contact; close: () => void; start: (full:boolean) => void; demo: boolean
 }
 
-export function AnalysisDialog({ newCount, totalCount, estimatedBatches, fullBatches, start, close, contact, demo }: AnalysisProps) {
+export function AnalysisDialog({ newCount, totalCount, estimatedBatches, fullBatches, estimateAnalysis, start, close, contact, demo }: AnalysisProps) {
   const firstRun = newCount===totalCount
   const [full, setFull] = useState(newCount===0)
   const count = full ? totalCount : newCount
   const batches = full ? fullBatches : estimatedBatches
+  const estimate = useMemo(()=>estimateAnalysis(full),[estimateAnalysis,full])
   return <PortraitDialog title="分析人物画像" close={close}>
     <div className="pt-form">
       <p>整理你与 <strong>{contact.name}</strong> 的私聊，提取双方背景、相处方式、重要经历和共同记忆。锁定的记录会保留。</p>
@@ -135,8 +137,10 @@ export function AnalysisDialog({ newCount, totalCount, estimatedBatches, fullBat
         <button type="button" aria-pressed={full} onClick={()=>setFull(true)}>
           <strong>重新分析全部</strong><span>{formatNumber(totalCount)} 条消息</span></button>
       </div>}
-      <div className="pt-estimate">
+      <div className="pt-estimate" aria-live="polite">
         <strong>{formatNumber(count)} 条消息 · 预计 {formatNumber(batches)} 批</strong>
+        {estimate && <div className="pt-budget">{formatWorkEstimate(estimate)}</div>}
+        {estimate && <p className="pt-note">按本次批次和上下文估算，实际耗时和用量取决于模型响应。开始后可在后台日志查看。</p>}
         <p>{demo ? '本次使用虚构的演示聊天。' : ''}所选文字、时间、少量相邻消息和可用于日记的历史 AI 记忆标题会发送至<a href="#settings">设置</a>中的文本模型，服务商可能按用量收费。</p>
       </div>
       <p className="pt-note">可以切换到其他页面。刷新或关闭当前标签页会中断分析，已完成的批次会保留。</p>

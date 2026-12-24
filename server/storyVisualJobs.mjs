@@ -8,6 +8,7 @@ import {
 } from './imageModel.mjs'
 import { failure, isLocalRequest, jsonBody, reply } from './modelConnection.mjs'
 import { readGenerationLimits } from './generationSettings.mjs'
+import { ensureVisualLinks } from './visualRecovery.mjs'
 
 const endpoint = '/api/journal/visual-jobs'
 const databasePath = process.env.WEJOURNEY_STORY_VISUAL_JOBS_DB
@@ -27,6 +28,54 @@ let database
 let active
 let timer
 let wakeScheduled = false
+
+// Send invalidations only. Clients fetch snapshots separately and still poll
+// when another process owns the SQLite lease, or an event stream is unavailable.
+const listeners = new Map()
+const changedContacts = new Set()
+let changeScheduled = false
+
+function sendEvent(res, body) {
+  if (res.destroyed || res.writableEnded) return
+  try {
+    // A slow or closed browser must never interfere with a completed chapter.
+    if (!res.writableNeedDrain) res.write(body)
+  } catch {
+    res.destroy()
+  }
+}
+
+function listen(res, contactId) {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-cache, no-store, no-transform',
+    'x-accel-buffering': 'no',
+  })
+  listeners.set(res, contactId)
+  const ping = setInterval(() => sendEvent(res, ': heartbeat\n\n'), 20_000)
+  ping.unref()
+  function disconnect() {
+    listeners.delete(res)
+    clearInterval(ping)
+  }
+  res.once('close', disconnect)
+  res.once('error', disconnect)
+  sendEvent(res, 'retry: 3000\n\n')
+}
+
+function notifyChange(contactId) {
+  if (!listeners.size) return
+  changedContacts.add(contactId)
+  if (changeScheduled) return
+  changeScheduled = true
+  setImmediate(() => {
+    changeScheduled = false
+    for (const [res, filter] of listeners) {
+      if (filter === null || changedContacts.has(filter)) sendEvent(res, 'data: updated\n\n')
+    }
+    changedContacts.clear()
+  })
+}
 
 function store() {
   if (database) return database
@@ -75,6 +124,7 @@ function store() {
         image BLOB NOT NULL
       );
     `)
+    ensureVisualLinks(db)
   } catch (error) {
     db.close()
     throw error
@@ -105,6 +155,16 @@ function readJob(id) {
 }
 
 function snapshot(row, includePrompt = false) {
+  const aliases = new Map()
+  for (const link of store().prepare(`SELECT source_section_id, target_section_id
+    FROM story_visual_links WHERE source_job_id = ?`).all(row.id)) {
+    const list = aliases.get(link.source_section_id) ?? []
+    list.push(link.target_section_id)
+    aliases.set(link.source_section_id, list)
+  }
+  const recoveredFrom = row.status === 'cancelled'
+    ? store().prepare('SELECT source_job_id FROM story_visual_links WHERE target_job_id = ? LIMIT 1').get(row.id)?.source_job_id
+    : undefined
   const chapters = store().prepare(`
     SELECT id, title, status, step, summary, error, updated_at,
       prompt IS NOT NULL AS has_prompt, image_mime IS NOT NULL AS has_image
@@ -114,13 +174,14 @@ function snapshot(row, includePrompt = false) {
 
   const sections = chapters.map(chapter => ({
     id: chapter.id, title: chapter.title, status: chapter.status,
+    aliases: aliases.get(chapter.id),
     step: chapter.step ?? undefined, summary: chapter.summary ?? undefined,
     error: chapter.error ?? undefined, prompt: chapter.prompt ?? undefined, updatedAt: chapter.updated_at,
     hasPrompt: Boolean(chapter.has_prompt), hasImage: Boolean(chapter.has_image),
   }))
 
   return {
-    id: row.id, contactId: row.contact_id, bookTitle: row.book_title ?? undefined,
+    id: row.id, contactId: row.contact_id, bookTitle: row.book_title ?? undefined, recoveredFrom,
     status: row.status.replace(/_reference$/, ''),
     createdAt: row.created_at, updatedAt: row.updated_at, total: sections.length,
     completed: sections.filter(section => section.status === 'completed').length,
@@ -136,7 +197,9 @@ function listJobs(contactId) {
   const activeFirst = `ORDER BY CASE WHEN status IN (${queueStatuses}) THEN 0 ELSE 1 END, updated_at DESC, id`
   const rows = contactId === null
     ? db.prepare(`SELECT * FROM story_visual_jobs ${activeFirst} LIMIT 30`).all()
-    : db.prepare(`SELECT * FROM story_visual_jobs WHERE contact_id = ? ${activeFirst} LIMIT 30`).all(contactId)
+    // Readers also need completed chapters from older batches to restore
+    // pictures that finished while the book was closed.
+    : db.prepare(`SELECT * FROM story_visual_jobs WHERE contact_id = ? ${activeFirst}`).all(contactId)
   return { jobs: rows.map(row => snapshot(row)) }
 }
 
@@ -216,31 +279,53 @@ async function createJob(value, withPortrait) {
   })).digest('hex')
   const existing = () => store().prepare('SELECT * FROM story_visual_jobs WHERE fingerprint = ?').get(fingerprint)
   const alreadyCreated = existing()
-  if (alreadyCreated) return { created: false, job: snapshot(alreadyCreated, true) }
+  const canRestoreSkipped = row => force && ['completed', 'partial', 'failed'].includes(row.status) &&
+    store().prepare("SELECT 1 FROM story_visual_chapters WHERE job_id = ? AND status = 'skipped' LIMIT 1").get(row.id)
+  if (alreadyCreated && !canRestoreSkipped(alreadyCreated)) return { created: false, job: snapshot(alreadyCreated, true) }
   await requireStoryVisualSettings()
+
+  function chapterInput({ title, paragraphs, accentText, characterContext: sceneContext }) {
+    return JSON.stringify({
+      kind: 'object', scene: true, force: true, title, paragraphs, accentText, designDirection: direction,
+      characterContext: sceneContext ?? characterContext,
+    })
+  }
 
   return transaction(db => {
     const duplicate = existing()
-    if (duplicate) return { created: false, job: snapshot(duplicate, true) }
+    if (duplicate && !canRestoreSkipped(duplicate)) return { created: false, job: snapshot(duplicate, true) }
     // Legacy workers only claim unqualified states and only accept plain UUIDs.
-    const id = (portrait ? 'ref-' : '') + randomUUID()
+    const id = duplicate?.id ?? ((portrait ? 'ref-' : '') + randomUUID())
     const stamped = now()
-    db.prepare(`
-      INSERT INTO story_visual_jobs (id, contact_id, book_title, direction, fingerprint, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, contactId, bookTitle, direction, fingerprint, queuedStatus(id), stamped, stamped)
+    if (duplicate) {
+      // Older workers discarded the input on skip. A user-requested refill
+      // with the exact same fingerprint supplies it again, without re-billing
+      // any finished chapter or submitting an uncertain failed request.
+      const restore = db.prepare(`
+        UPDATE story_visual_chapters SET input = ?, status = 'queued', step = NULL,
+          summary = NULL, error = NULL, updated_at = ?
+        WHERE job_id = ? AND id = ? AND status = 'skipped'
+      `)
+      for (const section of sections) restore.run(chapterInput(section), stamped, id, section.id)
+      db.prepare('UPDATE story_visual_jobs SET status = ?, updated_at = ? WHERE id = ?')
+        .run(queuedStatus(id), stamped, id)
+    } else {
+      db.prepare(`
+        INSERT INTO story_visual_jobs (id, contact_id, book_title, direction, fingerprint, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(id, contactId, bookTitle, direction, fingerprint, queuedStatus(id), stamped, stamped)
+    }
     if (portrait) {
-      db.prepare('INSERT INTO story_visual_portraits (job_id, section_ids, mime, image) VALUES (?, ?, ?, ?)')
+      db.prepare('INSERT OR IGNORE INTO story_visual_portraits (job_id, section_ids, mime, image) VALUES (?, ?, ?, ?)')
         .run(id, JSON.stringify(portrait.sectionIds), portrait.mime, portrait.bytes)
     }
+    if (duplicate) return { created: false, job: snapshot(readJob(id), true) }
     const insert = db.prepare(`
       INSERT INTO story_visual_chapters (job_id, id, position, title, input, status, updated_at)
       VALUES (?, ?, ?, ?, ?, 'queued', ?)
     `)
-    for (const [position, { id: sectionId, title, paragraphs, accentText, characterContext: sceneContext }] of sections.entries()) {
-      insert.run(id, sectionId, position, title, JSON.stringify({
-        kind: 'object', scene: true, force, title, paragraphs, accentText, designDirection: direction, characterContext: sceneContext ?? characterContext,
-      }), stamped)
+    for (const [position, section] of sections.entries()) {
+      insert.run(id, section.id, position, section.title, chapterInput(section), stamped)
     }
     return { created: true, job: snapshot(readJob(id), true) }
   })
@@ -249,6 +334,8 @@ async function createJob(value, withPortrait) {
 function retry(id) {
   return transaction(db => {
     const job = readJob(id)
+    const recovered = db.prepare('SELECT source_job_id FROM story_visual_links WHERE target_job_id = ? LIMIT 1').get(id)
+    if (recovered) return snapshot(readJob(recovered.source_job_id), true)
     if ([queuedStatus(id), runningStatus(id), 'completed'].includes(job.status)) return snapshot(job, true)
     const stamped = now()
     db.prepare(`
@@ -305,10 +392,18 @@ function claim() {
   return transaction(() => {
     if (leased.get(time)) return null
     const candidate = db.prepare(`
-      SELECT id FROM story_visual_jobs
+      SELECT id, status FROM story_visual_jobs
       WHERE status IN (${queueStatuses}) ORDER BY created_at, id LIMIT 1
     `).get()
     if (!candidate) return null
+    // An expired worker may have dispatched a billable image request but
+    // crashed before receiving its result. Do not dispatch it again on boot.
+    if (candidate.status === runningStatus(candidate.id)) {
+      db.prepare(`
+        UPDATE story_visual_chapters SET status = 'failed', error = ?, updated_at = ?
+        WHERE job_id = ? AND status = 'running' AND step = 'image' AND image_mime IS NULL
+      `).run('上次生图连接中断，服务商可能已计费。请核对后手动重试。', now(), candidate.id)
+    }
     db.prepare(`
       UPDATE story_visual_jobs SET status = ?, run_token = ?, lease_until = ?, updated_at = ? WHERE id = ?
     `).run(runningStatus(candidate.id), randomUUID(), time + leaseDuration, now(), candidate.id)
@@ -319,17 +414,20 @@ function claim() {
 function updateChapter(run, sectionId, assignments, values) {
   const { id, token, controller } = run
   controller.signal.throwIfAborted()
-  const db = store()
   const stamped = now()
-  const changed = db.prepare(`
-    UPDATE story_visual_chapters SET ${assignments}, updated_at = ?
-    WHERE job_id = ? AND id = ? AND EXISTS (
-      SELECT 1 FROM story_visual_jobs WHERE id = ? AND status = ? AND run_token = ?
-    )
-  `).run(...values, stamped, id, sectionId, id, runningStatus(id), token)
-  if (changed.changes !== 1) controller.abort()
+  const changed = transaction(db => {
+    const lease = db.prepare(`
+      UPDATE story_visual_jobs SET updated_at = ? WHERE id = ? AND status = ? AND run_token = ?
+    `).run(stamped, id, runningStatus(id), token)
+    if (lease.changes !== 1) return false
+    const chapter = db.prepare(`
+      UPDATE story_visual_chapters SET ${assignments}, updated_at = ? WHERE job_id = ? AND id = ?
+    `).run(...values, stamped, id, sectionId)
+    return chapter.changes === 1
+  })
+  if (!changed) controller.abort()
   controller.signal.throwIfAborted()
-  db.prepare('UPDATE story_visual_jobs SET updated_at = ? WHERE id = ? AND run_token = ?').run(stamped, id, token)
+  notifyChange(run.contactId)
 }
 
 async function processChapter(run, sectionId, portrait) {
@@ -346,11 +444,7 @@ async function processChapter(run, sectionId, portrait) {
     let prompt = chapter.prompt
     if (!prompt) {
       start('prompt')
-      const planned = await prepareStoryVisualPrompt(input, signal, { legacy })
-      if (planned.decision === 'skip') {
-        updateChapter(run, sectionId, "status = 'skipped', summary = ?, input = NULL, error = NULL", [planned.summary])
-        return
-      }
+      const planned = await prepareStoryVisualPrompt(legacy ? input : { ...input, force: true }, signal, { legacy })
       prompt = planned.prompt
       const placement = legacy ? null : JSON.stringify({
         kind: 'object', objectPlacement: planned.objectPlacement, ...(input.scene === true && { scene: true }),
@@ -374,9 +468,12 @@ async function processChapter(run, sectionId, portrait) {
       image = await generateStoryVisualImage(renderPrompt, signal, { legacy, references: usePortrait ? [portrait.image] : undefined })
       const format = /^data:(image\/(?:png|jpeg|webp));base64,/.exec(image)
       if (!format) throw failure(502, '生图服务没有返回有效的参考图。')
-      updateChapter(run, sectionId, 'image_mime = ?, image = ?', [
-        format[1], Buffer.from(image.slice(format[0].length), 'base64'),
-      ])
+      const values = [format[1], Buffer.from(image.slice(format[0].length), 'base64')]
+      if (!legacy) {
+        updateChapter(run, sectionId, "image_mime = ?, image = ?, status = 'completed', input = NULL, error = NULL", values)
+        return
+      }
+      updateChapter(run, sectionId, 'image_mime = ?, image = ?', values)
     }
 
     if (legacy) {
@@ -395,7 +492,7 @@ async function processChapter(run, sectionId, portrait) {
 }
 
 async function execute(run) {
-  const { id, token, controller: { signal } } = run
+  const { id, controller: { signal } } = run
   const db = store()
   const savedPortrait = referencedId(id) ? db.prepare('SELECT section_ids, mime, image FROM story_visual_portraits WHERE job_id = ?').get(id) : null
   const portrait = savedPortrait ? {
@@ -437,18 +534,35 @@ async function execute(run) {
     }
   }
   signal.throwIfAborted()
-  const totals = db.prepare(`
-    SELECT SUM(status IN ('completed', 'skipped')) AS processed, SUM(status = 'failed') AS failed
-    FROM story_visual_chapters WHERE job_id = ?
-  `).get(id)
-  const status = !totals.failed ? 'completed' : totals.processed ? 'partial' : 'failed'
-  transaction(() => {
+  finishJob(run)
+}
+
+function finishJob({ id, token }, interruption) {
+  transaction(db => {
+    // A cancelled run or one whose lease was taken over must not alter its successor.
+    if (!db.prepare('SELECT 1 FROM story_visual_jobs WHERE id = ? AND status = ? AND run_token = ?')
+      .get(id, runningStatus(id), token)) return
+    if (interruption) {
+      const message = Number.isInteger(interruption.status) && typeof interruption.message === 'string'
+        ? interruption.message.slice(0, 300) : '本机配图任务中断，请检查可用存储空间后重试。'
+      db.prepare(`
+        UPDATE story_visual_chapters SET status = 'failed', updated_at = ?,
+          error = CASE WHEN status = 'running' AND step = 'image' AND image_mime IS NULL
+            THEN '上次生图连接中断，服务商可能已计费。请核对后手动重试。' ELSE ? END
+        WHERE job_id = ? AND status IN ('queued', 'running')
+      `).run(now(), message, id)
+    }
+    const totals = db.prepare(`
+      SELECT SUM(status IN ('completed', 'skipped')) AS processed, SUM(status = 'failed') AS failed
+      FROM story_visual_chapters WHERE job_id = ?
+    `).get(id)
+    const status = !totals.failed ? 'completed' : totals.processed ? 'partial' : 'failed'
     const updated = db.prepare(`
       UPDATE story_visual_jobs SET status = ?, run_token = NULL, lease_until = NULL, updated_at = ?
       WHERE id = ? AND status = ? AND run_token = ?
     `).run(status, now(), id, runningStatus(id), token)
     // Keep the image only while unfinished chapters can still be retried.
-    if (updated.changes === 1 && status === 'completed' && portrait) {
+    if (updated.changes === 1 && status === 'completed' && referencedId(id)) {
       db.prepare('DELETE FROM story_visual_portraits WHERE job_id = ?').run(id)
     }
   })
@@ -468,11 +582,16 @@ function tick() {
 
   const row = claim()
   if (!row) return
-  const run = { id: row.id, token: row.run_token, controller: new AbortController() }
+  const run = { id: row.id, contactId: row.contact_id, token: row.run_token, controller: new AbortController() }
   active = run
-  void execute(run).catch(() => {
-    if (!run.controller.signal.aborted) console.error('[图文版式] 无法保存任务当前进度。')
+  notifyChange(run.contactId)
+  void execute(run).catch(error => {
+    // Missing settings and workflow errors should appear in the log, not
+    // sit in "running" and restart the entire batch whenever the lease expires.
+    try { finishJob(run, error) }
+    catch { console.error('[图文版式] 无法保存任务当前进度。') }
   }).finally(() => {
+    notifyChange(run.contactId)
     active = undefined
     wake()
   })
@@ -515,6 +634,12 @@ export async function storyVisualJobsMiddleware(req, res, next) {
   if (pathname !== endpoint && !pathname.startsWith(endpoint + '/')) return next()
   if (!isLocalRequest(req)) return reply(res, 403, { error: '请在本机打开应用后管理图文版式任务。' })
   const path = pathname.slice(endpoint.length + 1)
+  if (path === 'events') {
+    if (req.method !== 'GET') return reply(res, 405, { error: '此接口仅支持 GET。' })
+    const contactId = new URLSearchParams(query).get('contactId')
+    if (contactId !== null && !requiredId(contactId)) return reply(res, 400, { error: '联系人编号无效。' })
+    return listen(res, contactId)
+  }
   // The old endpoint would ignore unknown request fields, so never submit a
   // portrait job through it. Older servers return 404 on the explicit path.
   const withPortrait = path === 'with-portrait'
@@ -535,6 +660,7 @@ export async function storyVisualJobsMiddleware(req, res, next) {
     if (!id && req.method === 'GET') return reply(res, 200, listJobs(new URLSearchParams(query).get('contactId')))
     if (!id) {
       const { created, job } = await createJob(await readRequest(req), withPortrait)
+      notifyChange(job.contactId)
       wake()
       return reply(res, created ? 201 : 200, job)
     }
@@ -546,6 +672,7 @@ export async function storyVisualJobsMiddleware(req, res, next) {
       return reply(res, 200, chapterResult(id, sectionId))
     }
     const job = action === 'cancel' ? cancel(id) : retry(id)
+    notifyChange(job.contactId)
     wake()
     return reply(res, action === 'cancel' ? 200 : 202, job)
   } catch (error) {

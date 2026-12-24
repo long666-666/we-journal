@@ -1,7 +1,9 @@
 import { makeBatches, normalizeBatch, mergeAnalysis, toPayload, type Piece, type Batch } from './memory'
 import { editBook, portraitKey, readBook, readCompleted, resetCompleted } from './storage'
+import { recordWorkSample, type WorkEstimate } from '../workEstimate'
+import { estimatePortrait, portraitContext, portraitParallel, portraitTitles } from './estimate'
 
-type Progress = { key:string;contactId:string;demo:boolean;time:string;status:'running'|'failed'|'done'|'cancelled';done:number;total:number;detail:string }
+type Progress = { key:string;contactId:string;demo:boolean;time:string;status:'running'|'failed'|'done'|'cancelled';done:number;total:number;detail:string;estimate?:WorkEstimate;elapsedMs?:number }
 const controllers=new Map<string,AbortController>()
 const storageKey='wejourney.portraits.progress.v1'
 const listeners=new Set<()=>void>()
@@ -21,11 +23,14 @@ function update(job:Progress) {
 }
 
 async function extract(batch:Batch,context:string,signal:AbortSignal) {
+  const started = Date.now()
   const response=await fetch('/api/portraits/extract',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({messages:toPayload(batch),context}),signal:AbortSignal.any([signal,AbortSignal.timeout(100000)])})
   const data=await response.json().catch(()=>null)
   if(!response.ok||!data) throw Error(response.status===404?'本地服务还未加载人物画像接口，请重启服务。':data?.error||'画像整理失败。')
-  return normalizeBatch(batch,data.memories)
+  const records=normalizeBatch(batch,data.memories)
+  recordWorkSample('portrait',Date.now()-started)
+  return records
 }
 
 export async function analyzePortrait(contactId:string,demo:boolean,rows:Piece[],full:boolean) {
@@ -34,25 +39,25 @@ export async function analyzePortrait(contactId:string,demo:boolean,rows:Piece[]
   const controller=new AbortController()
   controllers.set(key,controller)
   const {signal}=controller
-  let progress:Progress={key,demo,contactId,time:new Date().toISOString(),done:0,total:0,status:'running',detail:'正在核对已分析的记录…'}
-  const report=(patch:Partial<Progress>)=>{progress={...progress,...patch};update(progress)}
+  const started=Date.now()
+  let progress:Progress={key,demo,contactId,time:new Date(started).toISOString(),done:0,total:0,status:'running',detail:'正在核对已分析的记录…'}
+  const report=(patch:Partial<Progress>)=>{progress={...progress,...patch,elapsedMs:Math.max(0,Date.now()-started)};update(progress)}
   async function run() {
     const batches=makeBatches(rows,full?undefined:await readCompleted(key))
     if(!batches.length) {report({status:'done',detail:'没有待分析的新消息。'});return}
     const existing=await readBook(key)
     signal.throwIfAborted()
+    const estimate=estimatePortrait(batches,existing)
     if(full) await resetCompleted(key)
-    report({total:batches.length,detail:'提取人物事实、交往经历和共同记忆。'})
+    report({total:batches.length,estimate,detail:'提取人物事实、交往经历和共同记忆。'})
     let cursor=0,found=0,failed=0,firstError=''
     // Reuse only earlier model-generated titles, never unrelated friends or personal notes.
-    const titles=(book:typeof existing)=>book.records.filter(m=>m.source==='model'&&m.forWriting&&m.last).sort((a,b)=>b.last.localeCompare(a.last))
-    let history=titles(existing)
+    let history=portraitTitles(existing)
     async function worker() {
       while(cursor<batches.length) {
         signal.throwIfAborted()
         const batch=batches[cursor++]
-        const context=history.filter(m=>m.last<batch.targets[0].at.slice(0,10)).slice(0,20)
-          .map(m=>m.last+' '+m.subject+' '+m.title).join('\n')
+        const context=portraitContext(history,batch)
         let incoming
         try {incoming=await extract(batch,context,signal)}
         catch(e) {
@@ -67,12 +72,12 @@ export async function analyzePortrait(contactId:string,demo:boolean,rows:Piece[]
         let updated
         try {updated=await editBook(key,book=>mergeAnalysis(book,incoming),batch.targets.map(row=>row.key))}
         catch(e){cursor=batches.length;throw e}
-        history=titles(updated)
+        history=portraitTitles(updated)
         found+=incoming.length
         report({done:progress.done+1,detail:'已核对 '+(progress.done+1)+' / '+batches.length+' 批，提取 '+found+' 条线索。'})
       }
     }
-    const workers=await Promise.allSettled(Array.from({length:Math.min(3,batches.length)},worker))
+    const workers=await Promise.allSettled(Array.from({length:Math.min(portraitParallel,batches.length)},worker))
     signal.throwIfAborted()
     const error=workers.find(w=>w.status==='rejected')
     if(error?.status==='rejected') throw error.reason

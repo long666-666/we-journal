@@ -196,11 +196,17 @@ export function reuseContactAnalysis(
     cached.fingerprint === analysisFingerprint(messages) ? cached : undefined
 }
 
-export async function readGenerationEventLimit(signal: AbortSignal) {
+export async function readGenerationPlan(signal: AbortSignal) {
   const response = await fetch('/api/settings/generation', { signal, cache: 'no-store' })
   const value: unknown = await response.json().catch(() => null)
-  const limit = object(value) && object(value.limits) ? value.limits.maxEvents : undefined
-  return response.ok && typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0 ? limit : undefined
+  const limits:Record<string,unknown> = response.ok && object(value) && object(value.limits) ? value.limits : {}
+  const limit = limits.maxEvents, concurrency = limits.imageConcurrency
+  return {maxEvents:typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0 ? limit : undefined,
+    imageConcurrency:typeof concurrency === 'number' && Number.isSafeInteger(concurrency) && concurrency > 0 ? concurrency : 3}
+}
+
+export async function readGenerationEventLimit(signal: AbortSignal) {
+  return (await readGenerationPlan(signal)).maxEvents
 }
 
 export class AnalysisError extends Error {

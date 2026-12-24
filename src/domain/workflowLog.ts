@@ -1,3 +1,4 @@
+import type { WorkEstimate } from './workEstimate';
 export const workflowSteps = ['analysis', 'prompt', 'image', 'layout'] as const;
 
 export type WorkflowStep = typeof workflowSteps[number];
@@ -10,6 +11,7 @@ type WorkflowContext = {
   bookTitle: string;
   chapterTitle?: string;
   range?: WorkflowRange;
+  estimate?: WorkEstimate;
 };
 
 export type WorkflowStepLog = {
@@ -116,7 +118,7 @@ function logText(value: string | undefined, limit: number) {
     .trim().slice(0, limit) || undefined;
 }
 
-export function startWorkflow({ contactId, jobId, bookTitle, chapterTitle, range }: WorkflowContext): string {
+export function startWorkflow({ contactId, jobId, bookTitle, chapterTitle, range, estimate }: WorkflowContext): string {
   const id = crypto.randomUUID();
   const steps = {
     analysis: { status: 'pending' },
@@ -125,7 +127,7 @@ export function startWorkflow({ contactId, jobId, bookTitle, chapterTitle, range
     layout: { status: 'pending' },
   } satisfies WorkflowLog['steps'];
   const run = {
-    id, contactId, jobId, createdAt: Date.now(), steps, range,
+    id, contactId, jobId, createdAt: Date.now(), steps, range, estimate,
     bookTitle: logText(bookTitle, 100) ?? '回忆册',
     chapterTitle: logText(chapterTitle, 100),
   };
@@ -133,7 +135,7 @@ export function startWorkflow({ contactId, jobId, bookTitle, chapterTitle, range
   return id;
 }
 
-export function updateWorkflow(id: string, patch: Partial<Pick<WorkflowLog, 'bookTitle' | 'chapterTitle' | 'range' | 'preview'>>) {
+export function updateWorkflow(id: string, patch: Partial<Pick<WorkflowLog, 'bookTitle' | 'chapterTitle' | 'range' | 'preview' | 'estimate'>>) {
   const logs = readStorage();
   const record = logs.find(run => run.id === id);
   if (!record) return;

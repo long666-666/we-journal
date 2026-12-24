@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, PencilLine, X } from 'lucide-react'
 import type { JournalJob, JournalSelection } from '../../domain/journalJobs'
 import { collectedEventIds } from '../../domain/contactEvents'
+import { estimateChosenStories } from '../../domain/journalEstimate'
+import { formatWorkEstimate } from '../../domain/workEstimate'
 import type { Message } from '../../domain/types'
 import type { JournalDraft } from './draft'
 import './journal-actions.css'
@@ -15,7 +17,8 @@ const labels={image:'图文',text:'纯文字',skip:'跳过'}
 const key=(id:string)=>'wejourney.journal.choices.'+id
 export function clearChoices(id:string){try{localStorage.removeItem(key(id))}catch{/* optional */}}
 
-export default function StoryReview({job,book,byId,images,preferImage,close,submit,busy,error}:{
+export default function StoryReview({job,book,byId,images,preferImage,close,submit,busy,error,parallel=3}:{
+  parallel?:number
   job:JournalJob;book:JournalDraft;byId:Map<string,Message>;images:boolean;preferImage:boolean
   close:()=>void;submit:(choices:JournalSelection[])=>void;busy:boolean;error:string
 }){
@@ -107,7 +110,7 @@ export default function StoryReview({job,book,byId,images,preferImage,close,subm
     <footer><div aria-live="polite"><b>已选 {selected.length} 件 · 预计配图 {toDraw} 张</b><small>
       {allUsed?'这些故事都已收录。可取消本次任务，换个日期再找。':quotaFull?'已达到本次上限，先跳过一件即可换选。':
         !images?'未配置生图服务，可先制作文字版。':toDraw?'按时间成册，配图将使用已允许的人物背景。':'仅为选中的故事写稿，按时间成册。'}
-    </small></div>
+    </small>{!!selected.length&&<small className="wj-review-forecast">{formatWorkEstimate(estimateChosenStories(selected,candidates,byId,parallel))}</small>}</div>
       <button type="button" className="button" disabled={busy} onClick={close}>稍后选择</button>
       <button type="button" className="button accent-button" disabled={busy||!selected.length||selected.length>max} onClick={()=>submit(selected)}>{busy?'正在提交…':'开始制作回忆册'}</button></footer>
   </dialog>

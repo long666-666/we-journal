@@ -1,5 +1,6 @@
 import { AnalysisError, messagePayload, portraitPayload, type ContactEvent, type DateRange, type PortraitHint } from './contactEvents'
 import type { Contact, Message } from './types'
+import type { WorkEstimate } from './workEstimate'
 
 export type JournalSelection = { eventId: string; mode: 'image' | 'text'; title?: string }
 
@@ -25,7 +26,10 @@ export type JournalJob = {
   result?: { draft: unknown; events: ContactEvent[]; eventLimit?: number; selection?: JournalSelection[] } | null
 }
 
-export type JournalJobOptions = { fingerprint: string; direction: string; workflow: string | null }
+export type JournalJobOptions = {
+  fingerprint: string; direction: string; workflow: string | null
+  estimate?:WorkEstimate; productionEstimate?:WorkEstimate; startedAt?:number; confirmedAt?:number
+}
 
 const endpoint = '/api/journal/jobs'
 const optionsKey = (id: string) => 'wejourney.journal-job.' + id

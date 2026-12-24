@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, LoaderCircle, Undo2, X } from 'lucide-react'
 import { setWorkflowStep, startWorkflow } from '../../domain/workflowLog'
+import { estimateIllustrations } from '../../domain/journalEstimate'
+import { formatWorkEstimate } from '../../domain/workEstimate'
 import { visualStepLabels } from '../../domain/storyVisualJobs'
 import type { ArtVersion, Illustration, JournalSection, StoryVisual } from './draft'
 import type { ArtTarget } from './pageArt'
@@ -34,6 +36,7 @@ export default function PageArtDialog({target,layer,storageKey,contactId,bookTit
   const current={...target.scene,id:target.layerId,visual,artCrop:crop}
   const busy=!!progress||saving
   const editingImage=mode==='edit'&&!!original
+  const estimate=estimateIllustrations(1,1,[target.scene],editingImage)
   const runAllowed=imageReady&&(editingImage?!!direction.trim():modelReady&&target.scene.entries.some(e=>e.text.trim()))
   useEffect(()=>{
     const el=dialog.current!
@@ -68,7 +71,7 @@ export default function PageArtDialog({target,layer,storageKey,contactId,bookTit
     const controller=new AbortController()
     request.current=controller
     setProgress('正在读取本页人物背景…');setError('')
-    const id=startWorkflow({contactId,bookTitle,chapterTitle:'第 '+target.page+' 页 · '+target.scene.title})
+    const id=startWorkflow({contactId,bookTitle,chapterTitle:'第 '+target.page+' 页 · '+target.scene.title,estimate})
     let prepared=false
     try{
       const background=await getBackground()
@@ -128,6 +131,7 @@ export default function PageArtDialog({target,layer,storageKey,contactId,bookTit
       </label>
       {available&&<label className="wj-ref"><input type="checkbox" disabled={busy} checked={reference} onChange={e=>setReference(e.target.checked)}/>沿用好友的漫画形象</label>}
       <p>{editingImage?'将原图、修改要求和已允许的人物背景发给生图服务。需要支持原图编辑的接口。':'将本页故事和人物背景交给已配置的模型。'}{available&&reference?'会附上所选漫画参考图。':''}生成可能产生费用。</p>
+      <p className="wj-estimate">{formatWorkEstimate(estimate)}{editingImage?'（直接改图，不调用文本模型）':''}</p>
       {!imageReady?<p>请在设置中配置生图服务。</p>:!editingImage&&!modelReady&&<p>生成新场景需要配置文本模型。</p>}
       <button type="button" className="button accent-button" onClick={()=>void generate()} disabled={busy||!runAllowed}>
         {progress?<><LoaderCircle size={15}/>{progress}</>:editingImage?'生成修改预览':'生成插画预览'}</button>

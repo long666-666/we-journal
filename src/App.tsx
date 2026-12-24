@@ -8,7 +8,10 @@ import type { Archive } from './domain/types';
 import { analysisMessages, demoContactEvents, readContactAnalysis, requestContactAnalysis, saveContactAnalysis, type ContactAnalysis, type DateRange } from './domain/contactEvents';
 import Galaxy from './features/galaxy/Galaxy';
 import Journal from './features/journal/Journal';
+import { useBackgroundArt } from './features/journal/visualSync';
 import { readJournalDraft } from './features/journal/draft';
+import { startWorkflow, setWorkflowStep } from './domain/workflowLog';
+import { estimateSelection } from './domain/journalEstimate';
 import { Annual, ArchiveSearch, Chat, ContactProfile, Dashboard } from './features/overview/Overview';
 import Library from './features/library/Library';
 import { getBooks } from './features/library/books';
@@ -77,6 +80,7 @@ export default function App() {
     }),
   } : demoArchive, [storedArchive, affinities]);
   const [route, setRoute] = useState(readRoute);
+  useBackgroundArt(!!storedArchive, route.view === 'journal' ? route.contactId : undefined);
   const [selectedId, setSelectedId] = useState('ayuan');
   const [autoSync, setAutoSync] = useState(false);
   const [notice, setNotice] = useState('');
@@ -293,6 +297,9 @@ export default function App() {
     if (!contact || profileJobs.current.has(contact.id)) return;
     const selected = analysisMessages(contactMessages, range);
     const id = contact.id;
+    const workflow = startWorkflow({contactId:id,bookTitle:contact.name+' · 我们之间的事',range,estimate:estimateSelection(selected,true)});
+    setWorkflowStep(workflow,'analysis','running','整理 '+selected.length+' 条消息中的事件。');
+    for(const step of ['prompt','image','layout'] as const) setWorkflowStep(workflow,step,'skipped','好友事件分析只整理文字。');
     const controller = new AbortController();
     profileJobs.current.set(id, controller);
     setProfileStatus(current => new Map(current).set(id, ''));
@@ -302,11 +309,14 @@ export default function App() {
       const memories = await loadPortrait(contact.id, !storedArchive, contactMessages);
       const result = await requestContactAnalysis(contact, selected, range, controller.signal, writingHints(memories, selected, range.end, characterContext));
       if (controller.signal.aborted) return;
+      setWorkflowStep(workflow,'analysis','done','整理出 '+result.events.length+' 件事。');
       if (!rememberAnalysis(id, result)) detail = '分析已完成，本次结果暂时保留在当前页面会话中。';
     } catch (error) {
       if (controller.signal.aborted) return;
       detail = error instanceof Error ? error.message : '分析失败，请稍后重试。';
+      setWorkflowStep(workflow,'analysis','failed',detail);
     } finally {
+      if(controller.signal.aborted)setWorkflowStep(workflow,'analysis','skipped','分析已停止。');
       if (profileJobs.current.get(id) === controller) {
         profileJobs.current.delete(id);
         setProfileStatus(current => new Map(current).set(id, detail));

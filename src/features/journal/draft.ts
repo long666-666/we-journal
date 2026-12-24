@@ -54,6 +54,18 @@ export interface PageIllustration extends Illustration {
   anchor:string
 }
 
+// Coordinates are relative to the paper width. The text anchor follows a
+// continuation when an illustration or a paragraph changes the pagination.
+export interface PaperNote {
+  id: string
+  text: string
+  ink: 'blue' | 'rust' | 'green' | 'graphite'
+  x: number
+  y: number
+  width: number
+  anchor?: { partId: string; entryId?: string; offset: number; excerpt: string }
+}
+
 export interface JournalSection extends Illustration {
   id: string
   eventIds?: string[]
@@ -65,6 +77,7 @@ export interface JournalSection extends Illustration {
   note?: string
   textOnly?:boolean
   pageArt?:PageIllustration[]
+  notes?: PaperNote[]
   visualJobId?: string
 }
 
@@ -86,6 +99,7 @@ export interface JournalDraft {
   title: string
   coverTitle: string
   coverCaption: string
+  coverNotes?: PaperNote[]
   closingNote: string
   sections: JournalSection[]
   appliedJobIds?: string[]
@@ -109,6 +123,19 @@ function isEntry(value: unknown): value is JournalEntry {
 
 function optionalIds(value: unknown) {
   return value === undefined || (Array.isArray(value) && value.every(id => typeof id === 'string'))
+}
+
+function validNotes(value: unknown) {
+  return value === undefined || Array.isArray(value) && value.every(note => record(note) &&
+    typeof note.id === 'string' && note.id.length > 0 && typeof note.text === 'string' &&
+    typeof note.ink === 'string' && ['blue','rust','green','graphite'].includes(note.ink) &&
+    typeof note.x === 'number' && note.x >= 0 && note.x <= 100 &&
+    typeof note.y === 'number' && note.y >= 0 && note.y <= 134 &&
+    typeof note.width === 'number' && note.width > 0 && note.width <= 100 &&
+    (note.anchor === undefined || record(note.anchor) && typeof note.anchor.partId === 'string' &&
+      (note.anchor.entryId === undefined || typeof note.anchor.entryId === 'string') &&
+      typeof note.anchor.offset === 'number' && Number.isSafeInteger(note.anchor.offset) && note.anchor.offset >= 0 &&
+      typeof note.anchor.excerpt === 'string'))
 }
 
 function isCrop(value: unknown) {
@@ -137,7 +164,7 @@ function isSection(value: unknown): value is JournalSection {
     accentOptions.includes(value.accent as JournalAccent) &&
     typeof value.accentText === 'string' && Number.isInteger(value.accentAfter) &&
     (value.note === undefined || typeof value.note === 'string') &&
-    illustration(value) &&
+    illustration(value) && validNotes(value.notes) &&
     (value.textOnly===undefined||typeof value.textOnly==='boolean')&&
     (value.pageArt===undefined||Array.isArray(value.pageArt)&&value.pageArt.every(a=>record(a)&&typeof a.id==='string'&&
       typeof a.entryId==='string'&&typeof a.anchor==='string'&&typeof a.offset==='number'&&Number.isSafeInteger(a.offset)&&a.offset>=0&&illustration(a)))&&
@@ -166,7 +193,7 @@ export function isJournalDraft(value: unknown): value is JournalDraft {
     (value.jacket === undefined || isJacket(value.jacket)) &&
     (value.updatedAt === undefined || Number.isFinite(value.updatedAt)) &&
     (value.paperStock === undefined || (typeof value.paperStock === 'string' && ['grid', 'dots', 'lined'].includes(value.paperStock))) &&
-    optionalIds(value.appliedJobIds) &&
+    optionalIds(value.appliedJobIds) && validNotes(value.coverNotes) &&
     [value.title, value.coverTitle, value.coverCaption, value.closingNote].every((item) => typeof item === 'string') &&
     Array.isArray(value.sections) && value.sections.length > 0 && value.sections.every(isSection) &&
     (value.theme === undefined || isJournalTheme(value.theme)) &&

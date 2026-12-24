@@ -1,5 +1,5 @@
 import type { ArtBounds } from './artBounds'
-import { chapterArtId, type Illustration, type JournalDraft, type JournalEntry, type JournalSection, type PaperPlacement, type StoryVisual } from './draft'
+import { chapterArtId, type Illustration, type JournalDraft, type JournalEntry, type JournalSection, type PaperNote, type PaperPlacement, type StoryVisual } from './draft'
 
 // All geometry is in units of a 620-wide page. Reader, print and PNG share it.
 export const PAPER_METRICS = { width: 620, columnWidth: 532, bodyHeight: 720 }
@@ -20,6 +20,7 @@ export type JournalFlow = EntryFlow | AccentFlow
 export interface JournalPageSection {
   id: string
   sectionId: string
+  notes?: PaperNote[]
   title: string
   items: JournalFlow[]
   sourceIds: string[]
@@ -303,6 +304,39 @@ function fragments(section:JournalSection){
   return groups.filter(g=>g.blocks.length||g.layer.visual||!section.entries.length)
 }
 
+function attachNotes(sections: JournalSection[], pages: JournalPage[]) {
+  if (!sections.some(section => section.notes?.length)) return
+  const parts = new Map<string, JournalPageSection[]>()
+  for (const page of pages) for (const part of page.sections) {
+    const matches = parts.get(part.sectionId) ?? []
+    matches.push(part)
+    parts.set(part.sectionId, matches)
+  }
+  for (const section of sections) {
+    const fragments = parts.get(section.id)
+    if (!section.notes?.length || !fragments?.length) continue
+    for (const note of section.notes) {
+      const anchor = note.anchor
+      const entry = section.entries.find(item => item.id === anchor?.entryId)
+      let target: JournalPageSection | undefined
+      if (anchor && entry) {
+        let offset = anchor.offset
+        if (anchor.excerpt && !entry.text.startsWith(anchor.excerpt, offset)) {
+          const prev = entry.text.lastIndexOf(anchor.excerpt, offset)
+          const next = entry.text.indexOf(anchor.excerpt, offset)
+          if (prev >= 0 || next >= 0) offset = prev < 0 ? next : next < 0 || offset - prev <= next - offset ? prev : next
+        }
+        offset = Math.min(offset, Math.max(0, entry.text.length - 1))
+        target = fragments.find(part => part.items.some(row => row.kind === 'entry' && row.entry.id === entry.id &&
+          row.offset <= offset && offset < row.offset + Math.max(1, row.fragment.length)))
+      }
+      target ??= fragments.find(part => part.id === anchor?.partId) ?? fragments.at(-1)!
+      target.notes ??= []
+      target.notes.push(note)
+    }
+  }
+}
+
 export function paginateDraft(draft: JournalDraft, demo = false, bounds?: ReadonlyMap<string, ArtBounds>): JournalPage[] {
   const pages: JournalPage[] = []
   const measure = measureJournal()
@@ -371,5 +405,6 @@ export function paginateDraft(draft: JournalDraft, demo = false, bounds?: Readon
     }
   }
   flush()
+  attachNotes(draft.sections, pages)
   return pages
 }

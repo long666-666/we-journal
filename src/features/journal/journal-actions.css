@@ -43,6 +43,12 @@
 .wj-action footer { padding-top:4px; justify-content:flex-end; }
 .wj-action footer>div { margin-right:auto; }
 .wj-action footer small { display:block; color:#79685b; margin-top:3px; }
+.wj-action footer .wj-review-forecast { color:#9a4023; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.wj-action footer>div { flex:1 1 245px; min-width:0; }
+.wj-estimate { background:#f8f1e7; color:#654938; border-radius:10px; padding:10px 12px; line-height:1.6; font-size:.85rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.wj-estimate small { display:block; font-size:.8rem; color:#755f51; margin-top:3px; }
+.wj-fill { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; }
+.wj-fill small { font-size:.8rem; color:var(--muted); }
 .journal-generation .wj-review-mode { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
 .wj-review-mode button { padding:12px 13px; border:1px solid #e5dace; background:#fffefa; color:#4d4137; border-radius:11px; text-align:left; }
 .wj-review-mode button[aria-pressed=true] { background:#fff3e9; border-color:#d2815f; color:#ac431f; }

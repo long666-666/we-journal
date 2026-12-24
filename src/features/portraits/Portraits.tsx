@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, CircleUserRound, Clock3, Feather, HeartHandshake, Image as ImageIcon, LockKeyhole, LockKeyholeOpen, MessageCircle, PanelTopOpen, PenLine, Plus, Search, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
 import type { Archive, Contact, Message } from '../../domain/types'
 import { usePortrait, type PortraitMemory } from '../../domain/portraits'
+import { formatWorkEstimate } from '../../domain/workEstimate'
 import { Avatar } from '../overview/Overview'
 import { CharacterStudio, useCharacterArt } from './CharacterStudio'
 import { AnalysisDialog, EditMemory, EvidenceDialog, PortraitDialog, formatNumber, kinds, readableError, sources, statuses, type EditorSeed } from './PortraitDialogs'
@@ -167,6 +168,7 @@ function Profile({ contact, props, messages }: { contact:Contact; props:Props; m
       {running && <progress max={Math.max(progress.total,1)} value={progress.done}/>}
       <span>{running && !progress.done && progress.total>0 && <b>共 {progress.total} 批　</b>}{progress.detail}</span>
       {running && <button className="button" onClick={cancel}><Square size={12}/>停止分析</button>}
+      {progress.estimate && <small className="pt-progress-budget">开始前预估　{formatWorkEstimate(progress.estimate)}</small>}
     </div>}
     {newCount>0 && newCount<totalCount && !running && <div className="pt-note pt-update">还有 {formatNumber(newCount)} 条新消息未分析。</div>}
     {(error||failure) && (failure||error)!==progress?.detail && dialog?.type!=='delete' && <p role="alert">{failure||error}</p>}

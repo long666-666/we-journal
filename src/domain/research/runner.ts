@@ -7,7 +7,8 @@ import { StudyMeter, inputEstimate, readBudget, type ResearchBudget } from './bu
 import { reviewScope, type ScopeResponse } from './scope'
 import { checkSkill, effectiveSkill } from './skills'
 import { collectLiterature } from './literature'
-import { readAll, planReading } from './reading'
+import { readAll, planReading, type ReadingPlan } from './reading'
+import { combineEstimates, estimateWork, recordWorkSample, type WorkEstimate } from '../workEstimate'
 import { get, put } from './store'
 import { isSystemMessage, hasChatText } from '../editorialMessages'
 import type { Message, Contact } from '../types'
@@ -19,6 +20,7 @@ type Status = 'running' | 'failed' | 'done' | 'cancelled'
 export type ResearchLog = {
   id: string; name: string; time: string; phase: Phase; status: Status; detail: string
   done: number; total: number; report?: string; history: string[]; trace?:string[]; demo: boolean
+  estimate?:WorkEstimate; elapsedMs?:number
 }
 const logKey = 'wejourney.research.log.v1'
 const listeners = new Set<()=>void>()
@@ -50,6 +52,7 @@ function record(entry:ResearchLog) {
 export const cancelRun = () => current?.abort()
 
 async function api<T>(path:string, body:unknown, signal:AbortSignal) {
+  const started=Date.now()
   let response
   try {
     response = await fetch('/api/research/'+path, { method:'POST', headers: { 'Content-Type':'application/json' },
@@ -61,6 +64,8 @@ async function api<T>(path:string, body:unknown, signal:AbortSignal) {
   const data = await response.json().catch(()=>null)
   if (!response.ok || !data) throw Object.assign(Error(response.status === 404 ? '本机服务尚未加载 Skill 接口，请重启 wejourney。'
     : data?.error || '没有收到有效的研究结果，请重试。'),{status:response.status,modelCalls:data?.modelCalls})
+  // A final writing request may include an additional editing or repair call.
+  if (path!=='create') recordWorkSample('research',(Date.now()-started)/(Number.isSafeInteger(data.modelCalls)&&data.modelCalls>0?data.modelCalls:1))
   return data as T
 }
 
@@ -92,15 +97,53 @@ export function candidateIndices(skill:ResearchSkill, messages:readonly Message[
   return hits
 }
 
+// Predict an uncached run. The reading plan already counts metadata and overlapping
+// context. Reuse it for the estimate and for submission, without an extra scan.
+function estimateRun(skill:ResearchSkill,plan:ReadingPlan|undefined,budget:ResearchBudget) {
+  if(!plan?.windows.length) return combineEstimates()
+  const batches=plan.windows.length
+  const investigate=canInvestigate(skill)&&budget.rounds>0
+  const inquiries=investigate?budget.rounds+1:0
+  const sections=investigate&&budget.sectionWriting&&budget.chapters>1?budget.chapters:0
+  const passes=1+Number(budget.edit)
+  const {style:_style,narrative:_narrative,literature:_literature,analyses:_analyses,...criteria}=skill
+  const overhead=inputEstimate({skill:criteria})
+  const reading=estimateWork({
+    kind:'research',requests:batches,parallel:budget.concurrency,
+    inputChars:plan.characters,inputTokens:plan.estimatedTokens+plan.pieces.length*3,
+    extraInputPerRequest:overhead,
+    outputPerRequest:Math.ceil(100+Math.min(1250,plan.estimatedTokens/batches*.11)),
+  })
+  // The observations, chapter count and draft length are unknown before reading.
+  // Estimate them separately so serial stages cannot overlap the reading workers.
+  const observations=Math.min(80,Math.ceil(plan.readable/12))
+  const brief=overhead+850+observations*82
+  const followUp=inquiries?estimateWork({
+    kind:'research',requests:inquiries,serialRequests:inquiries,inputChars:0,
+    extraInputPerRequest:brief+Math.min(plan.estimatedTokens,4200),outputPerRequest:750,
+  }):undefined
+  const chapters=sections?estimateWork({
+    kind:'research',requests:sections,parallel:budget.concurrency,inputChars:0,
+    extraInputPerRequest:overhead+1100+Math.ceil(observations*82/sections),outputPerRequest:550,
+  }):undefined
+  const articleTokens=Math.min(3200,650+observations*46)
+  const writing=estimateWork({
+    kind:'research',requests:passes,serialRequests:passes,inputChars:0,
+    inputTokens:brief*passes+sections*550*passes+Number(budget.edit)*articleTokens,
+    outputPerRequest:articleTokens,
+  })
+  return combineEstimates(reading,followUp,chapters,writing)
+}
+
 export function estimateResearch(skill:ResearchSkill,messages:readonly Message[],mode:ResearchMode,budget:ResearchBudget=readBudget()) {
   const total=messages.length
   const keywordHits=candidateIndices(skill,messages).filter(i=>skill.kind!=='topic'||!skill.focus||skill.focus==='both'||messages[i].sender===skill.focus).length
-  if(mode==='local') return {total,readable:messages.filter(hasChatText).length,keywordHits,batches:0,calls:0,minimumCalls:0,maxCalls:0,maxTokens:0,characters:0,estimatedTokens:0}
-  const {windows,readable,characters,estimatedTokens}=planReading(messages,skill)
-  const query=canInvestigate(skill) && budget.rounds>0
+  if(mode==='local') return {total,readable:messages.filter(hasChatText).length,keywordHits,batches:0,calls:0,minimumCalls:0,maxCalls:0,maxTokens:0,characters:0,estimatedTokens:0,estimate:combineEstimates()}
+  const plan=planReading(messages,skill)
+  const {windows,readable,characters,estimatedTokens}=plan
+  const estimate=estimateRun(skill,plan,budget)
   const minimumCalls=windows.length?windows.length+1:0
-  const calls=minimumCalls?minimumCalls+Number(budget.edit)+(query?budget.rounds+1+(budget.sectionWriting&&budget.chapters>1?budget.chapters:0):0):0
-  return {total,readable,keywordHits,batches:windows.length,calls,minimumCalls,maxCalls:budget.maxCalls,maxTokens:budget.maxTokens,characters,estimatedTokens}
+  return {total,readable,keywordHits,batches:windows.length,calls:estimate.requests,minimumCalls,maxCalls:budget.maxCalls,maxTokens:budget.maxTokens,characters,estimatedTokens,estimate}
 }
 
 // Give the writer the same comparisons the reader sees. Only computed cells
@@ -225,14 +268,17 @@ export async function runResearch(options:RunOptions,storage:ResearchStorage=bro
   if(!ai && skill.intent==='behavior') throw Error('行为类比需要阅读具体对话，请选择深度分析或论文研究。')
   if(!ai && skill.kind==='topic' && !skill.keywords.length) throw Error('快速分析需要检索词。也可以选择全文阅读。')
   if(new Set(messages.map(m=>m.id)).size!==messages.length) throw Error('选区含重复消息编号，请检查档案。')
+  const plan=ai?planReading(messages,skill):undefined
+  const estimate=estimateRun(skill,plan,meter.budget)
   const controller=new AbortController()
   current=controller
   const id=crypto.randomUUID()
-  let entry:ResearchLog={id,name:skill.name,time:new Date().toISOString(),status:'running',phase:'筛选',
+  const started=Date.now()
+  let entry:ResearchLog={id,name:skill.name,time:new Date(started).toISOString(),status:'running',phase:'筛选',estimate,
     detail:'',done:0,total:0,history:[],demo}
   function step(phase:Phase, detail:string, patch:Partial<ResearchLog>={}) {
     const history = entry.phase===phase ? entry.history : [...entry.history, entry.phase+' · '+entry.detail]
-    entry={...entry,phase,detail,history,...patch}
+    entry={...entry,phase,detail,history,elapsedMs:Math.max(0,Date.now()-started),...patch}
     record(entry)
   }
   try {
@@ -253,10 +299,9 @@ export async function runResearch(options:RunOptions,storage:ResearchStorage=bro
     const literature=await collectLiterature(skill,literatureMode,signal)
     step('文献检索',literature.note)
     signal.throwIfAborted()
-    if(ai) {
+    if(plan) {
       const config=await readModel(signal)
       if(!config) throw Error('请先配置文本模型 API，或改用快速分析。')
-      const plan=planReading(messages,skill)
       const {style: _style,narrative: _narrative,literature: _literature,analyses: _analyses,...criteria}=skill
       coverage.batches=plan.windows.length
       step('全文阅读','逐批提交 '+plan.readable+' 条文字，关键词不限制阅读范围。',{total:plan.windows.length})

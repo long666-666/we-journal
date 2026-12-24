@@ -1,5 +1,6 @@
 import { isImageResponse, isJournalArtwork, isJournalTheme } from '../../domain/journalTheme'
 import { setWorkflowStep, updateWorkflow } from '../../domain/workflowLog'
+import { recordWorkSample } from '../../domain/workEstimate'
 import type { VisualChapterAsset } from '../../domain/storyVisualJobs'
 import type { JournalSection, StoryVisual } from './draft'
 
@@ -96,6 +97,7 @@ export async function runStoryVisual(section: JournalSection, options: {
   onStep: (step: Step) => void
 }): Promise<StoryVisual | undefined> {
   const { id, direction, signal, onStep } = options
+  const startedAt=Date.now()
   let step: Step = 'prompt'
   let stopped = false
 
@@ -154,6 +156,7 @@ export async function runStoryVisual(section: JournalSection, options: {
     if (preview.length <= 24_576) updateWorkflow(id, { preview })
     setWorkflowStep(id, 'image', 'done', `场景插画尺寸 ${raster.naturalWidth} × ${raster.naturalHeight}。`)
     setWorkflowStep(id, 'layout', 'done', '已保留完整插画，内页在本机取景并按段落排版。')
+    recordWorkSample('visual',Date.now()-startedAt)
     return visual
   } catch (error) {
     const message = signal.aborted ? '这次运行已取消。' : error instanceof Error && !(error instanceof TypeError)

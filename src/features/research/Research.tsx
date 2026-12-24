@@ -8,6 +8,7 @@ import { all, clearReviewCache, put, remove } from '../../domain/research/store'
 import { collectLiterature, supplementReferences } from '../../domain/research/literature'
 import { cancelRun, createSkill, estimateResearch, readLogs, readModel, runResearch, subscribe, unlinkReport, writePaper } from '../../domain/research/runner'
 import { isSystemMessage } from '../../domain/editorialMessages'
+import { formatWorkEstimate } from '../../domain/workEstimate'
 import { readBudget, StudyMeter } from '../../domain/research/budget'
 import { canInvestigate } from '../../domain/research/investigate'
 import { approvedBackground, supportsBackground, type WritingPermission } from '../../domain/research/portraitHints'
@@ -289,6 +290,7 @@ function RunProgress({log}:{log:ReturnType<typeof readLogs>[number]}) {
     </div>
     <progress aria-label="分析进度" max={Math.max(log.total,1)} value={batches?log.done:undefined}/>
     <p>{log.detail}</p>
+    {log.estimate&&<p className="rs-work-estimate">开始前预估　{formatWorkEstimate(log.estimate)}</p>}
     {!!log.trace?.length&&<details><summary>查看调查记录 · {log.trace.length} 项</summary>
       <ol>{log.trace.map((item,i)=><li key={i}>{item}</li>)}</ol>
     </details>}
@@ -425,6 +427,7 @@ function RunDialog({skill:source,archive,demo,close,onImport,previous,resume,onS
               <div><small>{ai?'阅读批次':skill.kind==='topic'?'检索词命中':'规则候选'}</small><strong>{number(ai?stats.batches:stats.keywordHits)}</strong></div>
               <div><small>基础请求估计</small><strong>{stats.minimumCalls!==stats.calls&&number(stats.minimumCalls)+'–'}{number(stats.calls)} 次</strong></div>
             </div>
+            {(!ai||!!stats.readable)&&<p className="rs-work-estimate">{formatWorkEstimate(stats.estimate)}</p>}
             {ai?<div className="rs-estimate-text">
               {!stats.readable?<p>这段记录没有可阅读的文字，请换个日期范围。</p>:
                 model===undefined?<p>正在读取模型设置…</p>:!model?<p>请先在<a href="#settings">设置</a>配置文本模型{!behavior&&(skill.kind!=='topic'||skill.keywords.length>0)&&'，或选择快速分析'}。</p>:
@@ -433,9 +436,10 @@ function RunDialog({skill:source,archive,demo,close,onImport,previous,resume,onS
               {!!model&&stats.readable>0&&<p>{investigate?'写作前，模型可在选区内补查最多 '+budget.rounds+' 轮原话，整理出最多 '+budget.chapters+' 章。':'整理好材料后直接撰写全文。'}{investigate&&budget.sectionWriting&&'有多个章节时可分章写作。'}{budget.edit&&'预算允许时再独立润色。'}</p>}
               {mode==='paper'&&<p className="rs-literature">{budget.literature?<>仅向 Crossref 提交检索词 <span lang="en">{skill.literature}</span>，不发送聊天原文。</>:'已关闭在线文献检索，本次只使用内置方法参考。'}</p>}
               {tightBudget&&<p role="alert">如果没有可复用的批次，当前预算可能无法读完并生成正文。可在下方调高预算，或按当前预算分次续跑。</p>}
+              {!tightBudget&&(stats.calls>stats.maxCalls||stats.estimate.inputTokens>stats.maxTokens)&&<p>按全部步骤估算，可能超过当前预算。实际执行仍受下方预算限制，部分步骤可能跳过或中断。</p>}
               {!tightBudget&&scopeReview&&stats.minimumCalls>=stats.maxCalls&&<p role="alert">首次运行时，当前请求上限仅够全文阅读和一次写作，可能没有余量核对主题。模型请求不会超过总预算。</p>}
               {!!model&&stats.readable>0&&<details><summary>查看用量估算和费用说明</summary>
-                <p>原文共 {number(stats.characters)} 字符。聊天输入约 {number(stats.estimatedTokens)} tokens，含相邻上下文，不含提示词、主题核对、补查、写作和模型输出。基础请求按首次运行计算，复用批次会减少调用，重试或修订可能额外计费。费用按模型服务商的定价结算。</p>
+                <p>原文共 {number(stats.characters)} 字符，含相邻上下文的聊天输入约 {number(stats.estimatedTokens)} Token。上方总量按首次完整运行估算，包含提示词、启用的补查和写作步骤及模型输出。未计入主题核对、文献检索和重试。复用已读批次可能缩短耗时，费用以服务商账单为准。</p>
                 <p>写作时最多使用 80 条事件摘要，其中最多 12 组附有原话。达到预算上限后会保留已读批次，同一方案和范围可重试。</p>
               </details>}
             </div>:<div className="rs-estimate-text">
