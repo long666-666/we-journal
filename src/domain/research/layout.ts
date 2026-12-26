@@ -1,6 +1,6 @@
 import { hasChatText, isSystemMessage } from '../editorialMessages'
 import type { Message } from '../types'
-import type { AnalysisKey, ResearchReport, ResearchResult, ResearchSkill, ResearchEvent, ResearchMetric, StudyGraphic, StudyLayout, StudyMoment } from './types'
+import type { AnalysisKey, FindingTable, ResearchReport, ResearchResult, ResearchSkill, ResearchEvent, ResearchMetric, StudyGraphic, StudyLayout, StudyMoment } from './types'
 
 type Side='self'|'other'
 type Selection={contactId:string;start:string;end:string}
@@ -88,7 +88,45 @@ function replyData(rows:Message[],events:ResearchEvent[],scope:Selection) {
   return groups
 }
 
+// A finding is attached to its cited chapter, even when a short case has too
+// few observations for a plot. Derive dates from local messages, never prose.
+function chapterFindings(result:ResearchResult,scope:Selection):FindingTable[]{
+  const tables:FindingTable[]=[]
+  for(const [chapter,c] of (result.investigation?.chapters??[]).entries()){
+    if(!c.facts?.length)continue
+    const points=new Map(c.points.map(p=>[p.id,p.at]))
+    const groups=new Map<string,{subject:string;finding:string;ids:Set<string>}>()
+    for(const fact of c.facts){
+      const subject=fact.subject.trim(),finding=fact.finding.trim()
+      if(!subject||!finding||!fact.sourceIds.length||!fact.sourceIds.every(id=>{
+        const at=points.get(id)
+        return at&&Number.isFinite(seconds(at))&&at.slice(0,10)>=scope.start&&at.slice(0,10)<=scope.end
+      }))continue
+      const key=JSON.stringify([subject,finding])
+      const group=groups.get(key)??{subject,finding,ids:new Set<string>()}
+      fact.sourceIds.forEach(id=>group.ids.add(id))
+      groups.set(key,group)
+    }
+    // A single observation reads better in the paragraph itself.
+    if(groups.size<2)continue
+    const rows=[...groups.values()].map(({subject,finding,ids})=>{
+      const sourceIds=[...ids].sort((a,b)=>points.get(a)!.localeCompare(points.get(b)!))
+      return {subject,finding,dates:sourceIds.map(id=>points.get(id)!.slice(0,10)),sourceIds}
+    })
+    tables.push({chapter,rows})
+  }
+  return tables
+}
+
 export function buildLayout(skill:ResearchSkill,result:ResearchResult,scope:Selection,rows:readonly Message[]=[]):StudyLayout|undefined{
+  if(!permitted(skill)||result.investigation?.insufficient)return
+  const layout=buildStatistics(skill,result,scope,rows)
+  const findings=chapterFindings(result,scope)
+  if(!findings.length)return layout
+  return {...(layout??{figures:[],tables:[],moments:[]}),findings}
+}
+
+function buildStatistics(skill:ResearchSkill,result:ResearchResult,scope:Selection,rows:readonly Message[]):StudyLayout|undefined{
   if(!permitted(skill)||result.caseStudy||result.investigation?.insufficient||!result.events?.length)return
   const valid=result.events.filter(e=>!e.outsideTopic&&e.stance==='support'&&e.at.slice(0,10)>=scope.start&&
     e.at.slice(0,10)<=scope.end&&Number.isFinite(seconds(e.at))&&actors.includes(e.sender)).sort((a,b)=>a.at.localeCompare(b.at))
@@ -244,7 +282,7 @@ export function buildLayout(skill:ResearchSkill,result:ResearchResult,scope:Sele
         matrix[labels.indexOf(a.label)][labels.indexOf(b.label)]++
       }
       const counts=matrix.flat(),n=total(counts),p=maxAt(counts)
-      if(n>=8&&counts.filter(Boolean).length>=3)add({key:'sequence',kind:'flow',title:'话题是怎么拐弯的？',labels,unit:'次',
+      if(n>=8&&counts.filter(Boolean).length>=3)add({key:'sequence',kind:'flow',title:'我们从什么话题聊到了什么？',labels,unit:'次',
         series:matrix.map((vs,i)=>series(labels[i],vs)),
         insight:'先聊「'+labels[Math.floor(p/labels.length)]+'」，再聊「'+labels[p%labels.length]+'」，这样的转场出现了 '+counts[p]+' 次。',
         caption:'共 '+n+' 次转场。只看相邻且分类明确的相关发言，间隔小于 '+skill.gapMinutes+' 分钟。同类延续和同时发出的消息不计。'})
@@ -285,24 +323,20 @@ export function buildLayout(skill:ResearchSkill,result:ResearchResult,scope:Sele
 // Enrich past reports locally, even if the original archive was removed.
 // Without the complete message stream only observation-based plots survive.
 export function enrichReport(report:ResearchReport,archive:readonly Message[]=[]):ResearchReport{
-  if(report.layout||!report.events?.length)return report
+  if(report.layout){
+    if(report.layout.findings||!permitted(report.skill)||report.investigation?.insufficient)return report
+    const findings=chapterFindings(report,report)
+    return findings.length?{...report,layout:{...report.layout,findings}}:report
+  }
+  if(!report.events?.length&&!report.investigation?.chapters.some(c=>c.facts?.length))return report
   const layout=buildLayout(report.skill,report,report,archive)
   return layout?{...report,layout}:report
 }
 
-export function defaultFigures(layout:StudyLayout,skill:ResearchSkill,chapterCount:number){
+// Only individually requested measurements reach the writer. A longer study
+// is not a reason to add generic charts. Keep the old third argument for callers.
+export function defaultFigures(layout:StudyLayout,skill:ResearchSkill,_chapterCount?:number){
   const available=new Set(layout.figures.map(f=>f.key))
   if(layout.moments.length)available.add('moments')
-  const choice=(skill.analyses??[]).filter(k=>available.has(k))
-  if(choice.length)return choice
-  const goals=skill.goal+' '+(skill.questions??[]).join(' ')
-  const keys:AnalysisKey[]=skill.intent==='behavior'?['comparison','months','moments','shared']:['months','shared','mix','moments']
-  if(/回复|间隔|接话|多久|等我|多快/.test(goals))keys.push('responses','spread')
-  if(/变化|前后|变了|以前|后来/.test(goals))keys.push('shift')
-  if(/晚上|夜|作息|时段/.test(goals))keys.push('hours')
-  if(/话题|吐槽|接梗|转折/.test(goals))keys.push('sequence')
-  if(/日历|哪天|连续/.test(goals))keys.push('calendar')
-  keys.push('responses','hours','sequence','shift','activity','calendar','comparison','spread')
-  const unique=[...new Set(keys)].filter(k=>available.has(k))
-  return unique.filter(k=>k!=='comparison'||!available.has('mix')).slice(0,Math.max(4,Math.min(9,chapterCount*2+1)))
+  return [...new Set<AnalysisKey>(skill.analyses??[])].filter(k=>available.has(k))
 }

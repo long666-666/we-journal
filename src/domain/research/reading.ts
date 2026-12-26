@@ -111,7 +111,7 @@ export async function readAll(plan:ReadingPlan,skill:ResearchSkill,config:unknow
   // Writing tone, narrative and bibliography have no bearing on extraction.
   // Changing a title's voice should not cause another full paid reading.
   const {style: _style,narrative: _narrative,literature: _literature,analyses: _analyses,...criteria}=skill
-  const base=await hash(['research-full-v4',criteria,config])
+  const base=await hash([skill.kind==='topic' && skill.intent==='study'?'research-questions-v5':'research-full-v4',criteria,config])
   const parts:Extraction[][]=[]
   const failures:TemporarilyUnavailable[]=[]
   const labels=new Set(skill.dimensions?.map(d=>d.name))

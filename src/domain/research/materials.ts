@@ -1,43 +1,53 @@
 import type { Message } from '../types'
 import { hasChatText } from '../editorialMessages'
-import type { ResearchEvent, ResearchResult, StoryMaterial } from './types'
+import type { ResearchEvent, ResearchResult, ResearchSkill, StoryMaterial } from './types'
 
-// A writing brief has a separate budget from reading. Give contrasts a place
-// even in a year of otherwise similar examples. A "counter" is never silently
-// reclassified as a positive event.
-export function chooseObservations(events:readonly ResearchEvent[],limit=80) {
-  const pools=new Map<string,ResearchEvent[]>()
-  const quality=(e:ResearchEvent)=>Math.min(6,e.sourceIds.length)*12+Math.min(55,e.reason.length)
-  for(const event of events) {
-    if(event.stance==='unclear'||event.outsideTopic) continue
-    const key=JSON.stringify([event.stance,event.sender,event.label])
-    const pool=pools.get(key)
-    if(pool) pool.push(event)
-    else pools.set(key,[event])
-  }
-  // Give strong, well documented examples priority, then sample across time.
-  const buckets=[...pools.values()]
-  for(const bucket of buckets) {
-    const best=bucket.reduce((a,b)=>quality(a)>quality(b)?a:b)
-    bucket.splice(bucket.indexOf(best),1)
-    if(bucket.length>1){
-      const ordered=bucket.slice()
-      const step=Math.ceil(ordered.length/Math.max(1,Math.floor(limit/buckets.length)))
-      let k=0
-      for(let i=0;i<step;i++) for(let j=i;j<ordered.length;j+=step) bucket[k++]=ordered[j]
-    }
-    bucket.unshift(best)
-  }
-  const support=buckets.filter(b=>b[0].stance==='support')
-  const contra=buckets.filter(b=>b[0].stance==='counter')
+const normalize=(text:string)=>text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]+/gu,'')
+function queryTerms(text:string) {
+  const words=text.normalize('NFKC').toLowerCase()
+    .replace(/我们|双方|对方|聊天|记录|哪些|什么时候|什么|如何|多少|有没有|是不是/gu,' ')
+    .match(/[\p{Script=Han}]{2,}|[a-z0-9]{2,}/gu)??[]
+  return [...new Set(words.flatMap(word=>/^[a-z0-9]/u.test(word)?[word]:
+    Array.from({length:word.length-1},(_,i)=>word.slice(i,i+2))))]
+}
+
+// Select for question coverage and independent evidence. Neither a long model
+// explanation nor a large bundle of linked turns makes an event more relevant.
+// This ranks material for reading only; it never changes any fact or count.
+export function chooseObservations(events:readonly ResearchEvent[],limit=80,skill?:ResearchSkill) {
+  const questions=[skill?.goal??'',...(skill?.questions??[])].map(queryTerms)
+  const keywords=(skill?.keywords??[]).map(normalize).filter(k=>k.length>=2)
+  const candidates=events.filter(e=>e.stance!=='unclear'&&!e.outsideTopic).map(e=>{
+    const subject=normalize(e.subject)
+    const text=[subject,normalize(e.reason),normalize(e.label)].join(' ')
+    const hits=questions.flatMap((terms,i)=>terms.some(t=>text.includes(t))?[i]:[])
+    const relevance=Number(hits.length>0)+Number(hits.includes(0))+
+      Number(keywords.some(t=>text.includes(t)))+Number(questions.some(terms=>terms.some(t=>subject.includes(t))))
+    return {e,hits,relevance,subject,day:e.at.slice(0,10),month:e.at.slice(0,7),
+      group:JSON.stringify([e.stance,e.sender,e.label])}
+  })
+  const covered=new Set<number>(),sources=new Set<string>(),days=new Set<string>(),months=new Set<string>()
+  const groups=new Map<string,number>(),subjects=new Map<string,number>()
   const chosen:ResearchEvent[]=[]
-  for(let round=0;chosen.length<limit;round++) {
-    const n=chosen.length
-    for(const bucket of [...support,...contra]){
-      if(bucket[round])chosen.push(bucket[round])
-      if(chosen.length===limit)break
+  while(chosen.length<limit&&candidates.length) {
+    let best=0,highest=-Infinity
+    for(let i=0;i<candidates.length;i++){
+      const {e,hits,relevance,subject,group,day,month}=candidates[i]
+      const prior=groups.get(group)??0
+      // Keep room for counterexamples, both speakers and different periods.
+      // A second mention on a different day can be worth revisiting.
+      const score=relevance+(hits.some(q=>!covered.has(q))?4:0)+
+        (prior===0?6:0)-Math.log2(1+prior)*2-Math.max(0,(subjects.get(subject)??0)-1)-
+        (sources.has(e.id)?12:0)-(days.has(day)?3:0)-(months.has(month)?1:0)-
+        (!chosen.length&&e.stance==='counter'?10:0)
+      if(score>highest){highest=score;best=i}
     }
-    if(n===chosen.length)break
+    const {e,hits,subject,group,day,month}=candidates.splice(best,1)[0]
+    chosen.push(e)
+    for(const q of hits)covered.add(q)
+    groups.set(group,(groups.get(group)??0)+1)
+    subjects.set(subject,(subjects.get(subject)??0)+1)
+    sources.add(e.id);days.add(day);months.add(month)
   }
   return chosen
 }
@@ -47,14 +57,18 @@ function clip(text:string) {
   return text.slice(0,219).replace(/[\uD800-\uDBFF]$/u,'')+'…'
 }
 
-export function storyMaterials(rows:readonly Message[],events:readonly ResearchEvent[]):StoryMaterial[] {
+export function storyMaterials(rows:readonly Message[],events:readonly ResearchEvent[],skill?:ResearchSkill):StoryMaterial[] {
   const byId=new Map(rows.map((m,i)=>[m.id,i]))
   const material:StoryMaterial[]=[]
   const used=new Set<string>()
-  for(const e of chooseObservations(events)) {
+  const excluded=new Set(events.filter(e=>e.outsideTopic).map(e=>e.id))
+  for(const e of events)if(!e.outsideTopic)excluded.delete(e.id)
+  const selected=chooseObservations(events,80,skill)
+  for(const e of selected) {
     const anchor=byId.get(e.id)
     if(anchor===undefined || used.has(e.id) || e.subject==='本人自述') continue
-    const related=[...new Set([e.id,...e.sourceIds])].map(id=>byId.get(id))
+    const linked=selected.filter(other=>other.id===e.id).flatMap(other=>other.sourceIds)
+    const related=[...new Set([e.id,...linked])].filter(id=>!excluded.has(id)).map(id=>byId.get(id))
       .filter((i):i is number=>i!==undefined && hasChatText(rows[i]))
       .sort((a,b)=>Math.abs(a-anchor)-Math.abs(b-anchor)).slice(0,10).sort((a,b)=>a-b)
     // Never send unrelated nearby messages merely to fill a quote block.
@@ -67,23 +81,28 @@ export function storyMaterials(rows:readonly Message[],events:readonly ResearchE
   return material
 }
 
-export function writingObservations(result:ResearchResult) {
+function observationsFor(result:ResearchResult,selected:ResearchEvent[]) {
   const available=new Map((result.materials??[]).map(row=>[row.id,row.turns]))
-  return chooseObservations(result.events??[]).map(({id,sender,label,subject,reason,stance,at})=>{
+  return selected.map(({id,sender,label,subject,reason,stance,at})=>{
     const context=available.get(id)
     available.delete(id)
     return {sender,label,subject,reason,stance,at,...(context?.length?{context}:{})}
   })
 }
 
+export function writingObservations(result:ResearchResult,skill?:ResearchSkill) {
+  return observationsFor(result,chooseObservations(result.events??[],80,skill))
+}
+
 // Each chapter gets a primary source bundle first. Observations outside those
 // bundles provide perspective, without silently counting a lookup as an event.
-export function writingBrief(result:ResearchResult) {
+export function writingBrief(result:ResearchResult,skill?:ResearchSkill) {
   const chapters=result.investigation?.chapters??[]
-  const items=writingObservations(result)
+  const selected=chooseObservations(result.events??[],80,skill)
+  const items=observationsFor(result,selected)
   const principals=new Set<ResearchEvent>()
   const observations:typeof items=[]
-  const outline=chapters.map(({title,angle,points,ids,interval})=>{
+  const outline=chapters.map(({title,angle,points,ids,interval,question,facts})=>{
     const anchor=points.find(p=>p.id===ids[0])??points[0]
     const principal=result.events?.find(e=>!e.outsideTopic&&e.id===anchor.id)
     if(principal)principals.add(principal)
@@ -93,10 +112,10 @@ export function writingBrief(result:ResearchResult) {
       stance:principal?.stance??'unclear',
       context:points.map(({sender,at,text})=>({sender,at,text:clip(text.trim())})),
     })
-    return {title,angle,indices:[observations.length],...(interval?{interval}:{})}
+    return {title,angle,indices:[observations.length],...(interval?{interval}:{}),...(question?{question}:{}),
+      ...(facts?.length?{facts:facts.map(({subject,finding})=>({subject,finding}))}:{})}
   })
   let remaining=12-observations.length
-  const selected=chooseObservations(result.events??[])
   const anchors=new Set(chapters.flatMap(chapter=>chapter.ids))
   const contextByEvent=new Map(selected.map((event,i)=>[event,items[i]]))
   const extra=(result.events??[]).filter(e=>!e.outsideTopic&&anchors.has(e.id))

@@ -21,6 +21,21 @@
 .rp-pages .rp-plot figcaption small { display:block; font-size:1.28cqw; margin-top:.22cqw; color:var(--rp-muted); }
 .rp-pages .rp-reading { padding:1.42cqw 2.15cqw; background:var(--rp-tint); border-left:.3cqw solid var(--rp-rose); font-size:1.65cqw; text-align:justify; line-height:1.86; }
 .rp-pages .rp-reading strong { color:var(--rp-accent); }
+.rp-pages .rp-finding-table,.rp-pages .rp-phrase-table { table-layout:fixed; }
+.rp-pages .rp-finding-table caption small { margin-inline-start:1.2em; font-size:.95em; color:var(--rp-accent); }
+.rp-pages .rp-finding-table thead th:first-child { width:22%; }
+.rp-pages .rp-finding-table thead th:last-child { width:21%; }
+.rp-pages .rp-finding-table tr>*:nth-child(2) { text-align:left; }
+.rp-pages .rp-finding-table tbody th,.rp-pages .rp-phrase-table tbody th { font-weight:600; color:var(--rp-secondary); }
+.rp-pages .rp-finding-table tbody :is(th,td) { padding-block:.82cqw; }
+.rp-pages .rp-finding-table td:last-child { font-variant-numeric:tabular-nums; color:var(--rp-muted); }
+.rp-pages .rp-finding-table td:last-child span { display:block; }
+.rp-pages .rp-finding-table .rp-evidence-link { white-space:nowrap; }
+.rp-pages .rp-phrase-table thead tr:first-child th:first-child { width:34%; }
+.rp-pages .rp-phrase-table thead tr:last-child th { text-align:center; }
+.rp-pages .rp-phrase-table thead th[colspan],.rp-pages .rp-phrase-table tbody td:nth-child(2n) { border-inline-start:1px solid var(--rp-faint); }
+.rp-pages .rp-phrase-table tbody td:nth-last-child(-n+2) { background:var(--rp-tint); font-weight:600; }
+.rp-pages .rp-phrase-note { margin:.6cqw 0 0; font-size:1.28cqw; color:var(--rp-muted); line-height:1.65; }
 .rp-chapter-link { float:right; margin-left:1em; }
 .rp-chapter-link>button { display:inline-flex; align-items:center; gap:.36em; color:var(--rp-accent); background:none; border:0; padding:0; font-size:clamp(12px,1.36cqw,15px); }
 .rp-chapter-link>button:hover { text-decoration:underline; text-underline-offset:.3em; }
@@ -59,6 +74,10 @@
   .rp-chart-dialog .rp-chart-options { grid-template-columns:1fr; }
 }
 @container (max-width:590px) {
+  .rp-pages .rp-finding-table thead th:last-child { width:27%; }
+  .rp-pages .rp-finding-table td:last-child,.rp-pages .rp-phrase-note { font-size:clamp(11px,2.75cqw,14px); }
+  .rp-pages .rp-finding-table tbody :is(th,td) { padding-block:1.4cqw; }
+  .rp-pages .rp-phrase-table thead tr:first-child th:first-child { width:28%; }
   .rp-pages .rp-reading { font-size:clamp(14px,3.45cqw,17px); padding:2.7cqw; }
   .rp-pages .rp-plots-pair { grid-template-columns:1fr; gap:5.5cqw; }
   .rp-pages .rp-plot h4,.rp-pages.rp-study .rp-totals dd { font-size:clamp(14px,3.5cqw,17px); }

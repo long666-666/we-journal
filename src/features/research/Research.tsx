@@ -6,12 +6,13 @@ import { enrichReport } from '../../domain/research/layout'
 import { blankSkill, builtinSkills, charts, checkSkill, effectiveSkill, importSkill, intentNames, kinds, serializeSkill, splitList, writingStyles } from '../../domain/research/skills'
 import { all, clearReviewCache, put, remove } from '../../domain/research/store'
 import { collectLiterature, supplementReferences } from '../../domain/research/literature'
-import { cancelRun, createSkill, estimateResearch, readLogs, readModel, runResearch, subscribe, unlinkReport, writePaper } from '../../domain/research/runner'
+import { cancelRun, createSkill, estimateResearch, readLogs, readModel, rewriteResearch, runResearch, subscribe, unlinkReport } from '../../domain/research/runner'
+import { draftExplanation, draftReason } from '../../domain/research/reportState'
 import { isSystemMessage } from '../../domain/editorialMessages'
 import { formatWorkEstimate } from '../../domain/workEstimate'
-import { readBudget, StudyMeter } from '../../domain/research/budget'
+import { readBudget } from '../../domain/research/budget'
 import { canInvestigate } from '../../domain/research/investigate'
-import { approvedBackground, supportsBackground, type WritingPermission } from '../../domain/research/portraitHints'
+import { supportsBackground, type WritingPermission } from '../../domain/research/portraitHints'
 import PortraitHints from './PortraitHints'
 import { Avatar } from '../overview/Overview'
 import Paper from './Paper'
@@ -46,7 +47,8 @@ const focusLabels = { both:'我和好友', self:'只看我', other:'只看好友
 const groupLabels = { episode:'按事件合并', day:'按天合并', message:'按消息统计' }
 const modeNames=Object.keys(analysisModes) as ResearchMode[]
 function reportLabel(report:ResearchReport) {
-  if(report.authorError)return '写作未完成'
+  const draft=draftReason(report)
+  if(draft)return draft==='insufficient'?'底稿 · 证据不足':'底稿 · 写作未完成'
   if(report.mode==='deep'||report.mode==='paper')return analysisModes[report.mode].name
   return report.ai?'AI 撰写':report.reviewed?'已复核':'本机统计'
 }
@@ -118,10 +120,10 @@ function AnalysisChoices({value=[],change}:{value?:AnalysisKey[];change:(next?:A
   }
   return <section className="rs-analyses" aria-label="分析角度">
     <div className="rs-row">
-      <h3>分析角度 <small aria-live="polite">{value.length?'已选 '+value.length+' 项':'自动选择'}</small></h3>
-      <button type="button" className="rs-link" disabled={!value.length} onClick={()=>change()}><RotateCw size={14}/>恢复自动</button>
+      <h3>分析角度 <small aria-live="polite">{value.length?'已选 '+value.length+' 项':'仅专题发现'}</small></h3>
+      <button type="button" className="rs-link" disabled={!value.length} onClick={()=>change()}><RotateCw size={14}/>清空选项</button>
     </div>
-    <small>默认按问题和聊天内容选图。也可以多选，优先展示你关心的角度。数据不足时会跳过。</small>
+    <small>有多项发现时会自动整理成专题表。下面的统计图可供写作时选用，阅读时还能通过「图表编排」自由增减。</small>
     <div className="rs-analysis-grid">
       {(Object.keys(analysisNames) as AnalysisKey[]).map(key=><button type="button" key={key} aria-pressed={value.includes(key)}
         aria-label={analysisNames[key]} onClick={()=>toggle(key)}>
@@ -332,6 +334,7 @@ function RunDialog({skill:source,archive,demo,close,onImport,previous,resume,onS
   const stats=useMemo(()=>estimateResearch(skill,rows,mode,budget),[skill,rows,mode,budget])
   const ai=mode!=='local'
   const investigate=ai&&canInvestigate(skill)&&budget.rounds>0
+  const explore=investigate&&skill.intent==='study'&&stats.batches>1
   const scopeReview=canInvestigate(skill)&&skill.intent==='study'&&stats.batches>1&&budget.scopeReview
   const tightBudget=ai&&(stats.minimumCalls>stats.maxCalls||stats.estimatedTokens>stats.maxTokens)
   const noTerms=!ai&&skill.kind==='topic'&&!skill.keywords.length
@@ -432,15 +435,16 @@ function RunDialog({skill:source,archive,demo,close,onImport,previous,resume,onS
               {!stats.readable?<p>这段记录没有可阅读的文字，请换个日期范围。</p>:
                 model===undefined?<p>正在读取模型设置…</p>:!model?<p>请先在<a href="#settings">设置</a>配置文本模型{!behavior&&(skill.kind!=='topic'||skill.keywords.length>0)&&'，或选择快速分析'}。</p>:
                 <p>将向 <strong>{model}</strong> 发送双方在选区内的全部可读文字、时间和发言角色。{stats.total>stats.readable&&<>跳过 {number(stats.total-stats.readable)} 条空白或媒体占位。</>}{skill.kind==='topic'&&!!skill.keywords.length&&<>检索词命中 {number(stats.keywordHits)} 条，未命中的也会阅读。</>}</p>}
-              {scopeReview&&<p><strong>核对主题</strong>会在全文阅读后排除同名作品等无关内容。初筛通过多少条，要读完才知道。每 100 条额外请求 1 次，不足 100 条按 1 次计。这部分未含在基础估计中，计入总预算。</p>}
-              {!!model&&stats.readable>0&&<p>{investigate?'写作前，模型可在选区内补查最多 '+budget.rounds+' 轮原话，整理出最多 '+budget.chapters+' 章。':'整理好材料后直接撰写全文。'}{investigate&&budget.sectionWriting&&'有多个章节时可分章写作。'}{budget.edit&&'预算允许时再独立润色。'}</p>}
+              {explore&&<p><strong>专题调查</strong> · 先抽读不同日期的对话，规划 1 次。读完全文后，最多并行查证 {Math.min(budget.chapters,6)} 个专题。各步骤共用请求和输入预算，并发受设置限制。</p>}
+              {scopeReview&&<p><strong>核对主题</strong> · 结合前后文排除同名作品等无关内容。每次最多核对 100 条，实际分批取决于上下文长度。上方用量已粗估此步骤。</p>}
+              {!!model&&stats.readable>0&&<p>{investigate?'写作前，模型可在选区内补查最多 '+budget.rounds+' 轮原话，整理出最多 '+budget.chapters+' 章。':'整理好材料后直接撰写全文。'}{investigate&&budget.sectionWriting&&'有多个章节时可分章写作。'}{budget.edit&&'预算允许时，独立审稿会核对事实、检查是否切题并润色。'}</p>}
               {mode==='paper'&&<p className="rs-literature">{budget.literature?<>仅向 Crossref 提交检索词 <span lang="en">{skill.literature}</span>，不发送聊天原文。</>:'已关闭在线文献检索，本次只使用内置方法参考。'}</p>}
               {tightBudget&&<p role="alert">如果没有可复用的批次，当前预算可能无法读完并生成正文。可在下方调高预算，或按当前预算分次续跑。</p>}
               {!tightBudget&&(stats.calls>stats.maxCalls||stats.estimate.inputTokens>stats.maxTokens)&&<p>按全部步骤估算，可能超过当前预算。实际执行仍受下方预算限制，部分步骤可能跳过或中断。</p>}
               {!tightBudget&&scopeReview&&stats.minimumCalls>=stats.maxCalls&&<p role="alert">首次运行时，当前请求上限仅够全文阅读和一次写作，可能没有余量核对主题。模型请求不会超过总预算。</p>}
               {!!model&&stats.readable>0&&<details><summary>查看用量估算和费用说明</summary>
-                <p>原文共 {number(stats.characters)} 字符，含相邻上下文的聊天输入约 {number(stats.estimatedTokens)} Token。上方总量按首次完整运行估算，包含提示词、启用的补查和写作步骤及模型输出。未计入主题核对、文献检索和重试。复用已读批次可能缩短耗时，费用以服务商账单为准。</p>
-                <p>写作时最多使用 80 条事件摘要，其中最多 12 组附有原话。达到预算上限后会保留已读批次，同一方案和范围可重试。</p>
+                <p>原文共 {number(stats.characters)} 字符，含相邻上下文的聊天输入约 {number(stats.estimatedTokens)} Token。上方总量按首次完整运行估算，包含提示词、启用的抽读、主题核对、补查、写作和模型输出。未计入文献检索和重试。复用已读批次可能缩短耗时，费用以服务商账单为准。</p>
+                <p>写作会用到事件摘要和部分聊天原话。达到预算上限后会保留已读批次。若仅正文未完成，可在「我的研究」打开底稿，只重试写作。</p>
               </details>}
             </div>:<div className="rs-estimate-text">
               {noTerms?<p>本机主题统计需要检索词。{onEdit&&<button className="rs-link" onClick={()=>onEdit({contactId,start,end,mode})}>编辑方案</button>} 也可以直接切换到深度分析。</p>:
@@ -477,7 +481,7 @@ function EditReport({report,save,close}:{report:ResearchReport; save:(r:Research
     if (!value.title.trim() || value.sections.some(s=>!s.heading.trim()||!s.paragraphs.some(p=>p.trim()))) {setError('请填写标题和各节正文。');return}
     void save(value).then(close,e=>setError(problem(e)))
   }}>
-    {(report.edited||report.editFailed)&&<small>{report.edited?'这份正文经过独立润色。':'独立润色未完成，保留通过核验的初稿。'}</small>}
+    {(report.edited||report.editFailed)&&<small>{report.edited?'这份正文已完成独立审稿。':'独立审稿未完成，保留通过核验的初稿。'}</small>}
     <label>论文标题<input required maxLength={90} value={value.title} onChange={e=>set({...value,title:e.target.value})}/></label>
     <label>摘要<textarea required maxLength={500} value={value.abstract} rows={3} onChange={e=>set({...value,abstract:e.target.value})}/></label>
     {value.sections.map((section,i)=><div key={i} className="rs-edit-section">
@@ -522,6 +526,7 @@ export default function Research({archive,demo,tab,itemId,onOpenChat,onImport}:P
     return report?enrichReport(report,archive.messages):undefined
   },[reports,itemId,archive.messages])
   const rewriteContact=archive.contacts.find(c=>c.id===active?.contactId&&c.kind==='private')
+  const draft=active&&draftReason(active)
   const reload=()=>refresh(n=>n+1)
   useEffect(()=>{
     let live=true
@@ -578,16 +583,13 @@ export default function Research({archive,demo,tab,itemId,onOpenChat,onImport}:P
     } finally {if(!controller.signal.aborted)setSearching(false)}
   }
   async function regenerate(report:ResearchReport) {
+    if(writing)return
     setWriting(true);setError('')
     try {
       const skill=rewriteStyle?{...report.skill,style:rewriteStyle}:report.skill
-      const meter=new StudyMeter()
-      const trace=['本次重写沿用原报告的统计和章节材料，未重新阅读聊天。']
-      const background=await approvedBackground(rewriteContext,skill,report.contactId,demo,report.start,report.end)
-      const prose=await writePaper(skill,report,report.start,report.end,report.messageCount,new AbortController().signal,meter,line=>trace.push(line),background)
-      const investigation=report.investigation&&{...report.investigation,calls:meter.calls,tokens:meter.tokens,trace}
-      const next={...report,...prose,skill,investigation,id:crypto.randomUUID(),ai:true,authorError:undefined,createdAt:new Date().toISOString()}
-      await saveReport(next);setAuthor(false);go('report',next.id)
+      const next=await rewriteResearch(report,skill,rewriteContext)
+      setReports(old=>[next,...old.filter(r=>r.id!==next.id)])
+      if(location.hash===route('report',report.id)){setAuthor(false);go('report',next.id)}
     } catch(e){setError(problem(e))}finally{setWriting(false)}
   }
   async function readFile(file:File) {
@@ -606,7 +608,7 @@ export default function Research({archive,demo,tab,itemId,onOpenChat,onImport}:P
   const list=<div className="rs-report-list">
     {reportList.slice(0,tab==='reports'?undefined:3).map((r,i)=><article key={r.id}>
       <a href={route('report',r.id)}><div className="rs-mini" data-kind={r.skill.kind}><FileText size={23}/></div>
-        <div><strong>{r.title}</strong><small>{r.contactName}　·　{r.skill.name}　·　{r.start} — {r.end}　·　{number(r.messageCount)} 条消息
+        <div><strong>{draftReason(r)&&<b className="rs-draft-tag">底稿</b>}{r.title}</strong><small>{r.contactName}　·　{r.skill.name}　·　{r.start} — {r.end}　·　{number(r.messageCount)} 条消息
           {r.coverage&&r.reviewed&&<>　·　已读 {number(r.coverage.reviewed)} 条{r.skill.kind==='topic'&&'　·　'+number(r.coverage.merged)+' 件事件'}</>}</small></div>
         <span>{reportLabel(r)} · {timestamp(r.createdAt)}</span><ChevronRight size={18}/></a>
       {tab==='reports'&&<button className="rs-icon" aria-label={'删除报告 '+(i+1)} title="删除报告" onClick={()=>setDeleting({name:'reports',id:r.id,title:r.title})}><Trash2 size={16}/></button>}
@@ -617,6 +619,8 @@ export default function Research({archive,demo,tab,itemId,onOpenChat,onImport}:P
     {error&&!author&&<p role="alert">{error}</p>}
     {notice&&<p role="status" className="rs-progress">{notice}</p>}
     {log?.demo===demo&&!run&&log.status==='running'&&<div className="rs-progress" role="status"><LoaderCircle size={16}/><span>{log.name} · {log.phase}　{log.detail}</span><a href="#settings/workflow-log">查看日志</a><button className="rs-link" onClick={cancelRun}>停止</button></div>}
+    {log?.demo===demo&&!run&&log.status==='partial'&&log.report&&tab!=='report'&&<div className="rs-progress" role="status">
+      <span>{log.name} · {log.detail}</span><a href={route('report',log.report)}>查看底稿</a><a href="#settings/workflow-log">查看日志</a></div>}
     {log?.demo===demo&&!run&&(log.status==='failed'||log.status==='cancelled')&&<div className="rs-progress"><span>{log.name} · {log.detail}</span>
       <a href="#settings/workflow-log">查看日志</a>{retry&&retry.skill.name===log.name&&<button className="rs-link" onClick={()=>setRun(retry)}>重新打开方案</button>}</div>}
     {loading?<p role="status">正在打开研究库…</p>:tab==='report'?
@@ -627,27 +631,34 @@ export default function Research({archive,demo,tab,itemId,onOpenChat,onImport}:P
           title={'仅向 Crossref 提交通用检索词 '+effectiveSkill(active.skill).literature}>
           <LibraryBig size={15}/>{searching?'正在检索…':'补查文献'}</button>}
         <button className="button" onClick={()=>setRun({skill:active.skill,previous:active})}><RotateCw size={15}/>重新分析</button>
-        <button className="button" disabled={searching} onClick={()=>{setError('');setAuthor(true)}}><Sparkles size={15}/>AI 重写</button>
-        <button className="button" disabled={searching} onClick={()=>setEditing(true)}><PenLine size={15}/>编辑报告</button>
+        {!draft&&<button className="button" disabled={searching||log?.status==='running'} onClick={()=>{setError('');setAuthor(true)}}><Sparkles size={15}/>AI 重写</button>}
+        {!draft&&<button className="button" disabled={searching} onClick={()=>setEditing(true)}><PenLine size={15}/>编辑报告</button>}
       </header>
         {active.skill.kind==='topic'&&<div className="rs-report-lens">
           <div><strong>{intentNames[effectiveSkill(active.skill).intent]}</strong>　{active.skill.goal}</div>
           <button className="rs-link" disabled={searching} title="用新问题重新设计一份方案，旧报告不变" onClick={()=>rethink(active.skill,{contactId:active.contactId,start:active.start,end:active.end,mode:active.mode??'deep'})}>
             <RotateCw size={14}/>重新理解</button>
         </div>}
-        {active.editFailed&&<p role="status" className="rs-progress">独立润色未完成，已保留通过核验的初稿。可用「AI 重写」另存新版本。</p>}
-        {active.authorError&&<p role="alert">统计结果已保存，正文写作未完成。{active.authorError} <button className="rs-link" onClick={()=>{setError('');setAuthor(true)}}>只重试写作</button></p>}
+        {active.editFailed&&<p role="status" className="rs-progress">独立审稿未完成，已保留通过核验的初稿。可用「AI 重写」另存新版本。</p>}
+        {draft&&<div className="rs-progress rs-draft" role="alert">
+          <span><strong>{draft==='insufficient'?'证据不足，未生成正文':'正文写作未完成'}</strong>
+            {draftExplanation(active)}<small>取材和统计已保存在本机。当前仅供核对，不能导出。{draft==='writing'&&'重试写作会沿用这些材料。'}</small></span>
+          <a href="#settings/workflow-log">查看日志</a>
+          {draft==='writing'&&<button className="button accent-button" disabled={searching||log?.status==='running'} onClick={()=>{setError('');setAuthor(true)}}>只重试写作</button>}
+        </div>}
         <Paper key={active.id} report={active} onOpenChat={id=>onOpenChat(active.contactId,id)}/>
         {editing&&<EditReport report={active} save={saveReport} close={()=>setEditing(false)}/>}
-        {author&&<Dialog title="用 AI 重写正文" close={()=>setAuthor(false)}><div className="rs-form">
+        {author&&<Dialog title={draft?'只重试写作':'用 AI 重写正文'} close={()=>setAuthor(false)}><div className="rs-form">
           <fieldset disabled={writing}><StyleSelect style={rewriteStyle??effectiveSkill(active.skill).style} onChange={setRewriteStyle} label="新版文风"/></fieldset>
           <div className="rs-scope"><strong>{active.contactName} · {number(active.messageCount)} 条</strong><span>{active.start} 至 {active.end}</span></div>
-          <p>默认使用报告内的方案、日期、统计、方法、文献和写作材料。最多发送 80 条事件摘要，其中最多 12 组可能附有简短原话。不会重新发送聊天全文。</p>
+          <p>模型将收到已保存的研究问题、统计、方法、文献和写作材料，包含事件摘要与部分聊天原话。不会重新发送聊天全文。</p>
           {rewriteContact&&supportsBackground(active.skill)&&<PortraitHints key={JSON.stringify([active.id,demo])} contact={rewriteContact} messages={archive.messages}
             skill={active.skill} start={active.start} end={active.end} demo={demo} onChange={setRewriteContext} disabled={writing}/>}
           <small>写作按已保存的研究预算执行，可能产生调用费用。结果将单独保存，原版保留。要换研究角度，请用「重新理解」。</small>
           {error&&<p role="alert">{error}</p>}
-          <div className="rs-actions"><button className="button accent-button" disabled={writing||rewriteContext?.loading} onClick={()=>void regenerate(active)}>{writing?'正在写作…':'生成新版本'}</button></div></div></Dialog>}
+          {writing&&log?.status==='running'&&<p role="status">{log.detail}</p>}
+          <div className="rs-actions">{writing&&<button className="button" onClick={cancelRun}>停止写作</button>}
+            <button className="button accent-button" disabled={writing||log?.status==='running'||rewriteContext?.loading} onClick={()=>void regenerate(active)}>{writing?'正在写作…':draft?'只重试写作':'生成新版本'}</button></div></div></Dialog>}
       </>:<div className="rs-empty"><p>当前档案中找不到这份报告。</p><a href={route('reports')}>回到我的研究</a></div>
       :tab==='create'?<Creator key={itemId||'new'} initial={gallery.find(s=>s.id===itemId)} save={saveSkill} goal={newQuestion?.goal??goal} fresh={!!newQuestion}
         autoDesign={autoDesign} onDesignStarted={()=>setAutoDesign(false)} onBack={()=>go()}/>

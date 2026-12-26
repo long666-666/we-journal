@@ -1,4 +1,4 @@
-import type { ResearchReport, ResearchSkill, Extraction } from './types'
+import type { ResearchReport, ResearchSkill, Extraction, ResearchLead } from './types'
 
 type Collections = { reports: ResearchReport; skills: ResearchSkill; checks: Extraction[] }
 type Bucket = keyof Collections
@@ -34,3 +34,8 @@ export const get = <K extends Bucket>(name: K, id: string) => transaction<Collec
 export const put = <K extends Bucket>(name: K, id: string, data: Collections[K]) => transaction(name,'readwrite', store => store.put(data,id))
 export const remove = (name: Bucket, id: string) => transaction(name,'readwrite', store => store.delete(id))
 export const clearReviewCache = () => transaction('checks','readwrite', store => store.clear())
+
+// Discovery has the same lifetime as the reading cache. Keys carry a distinct
+// namespace, so clearing the cache also removes the private research plan.
+export const getLeads = (key:string) => transaction<ResearchLead[]|undefined>('checks','readonly',store=>store.get('leads:'+key))
+export const saveLeads = (key:string,leads:ResearchLead[]) => transaction('checks','readwrite',store=>store.put(leads,'leads:'+key))

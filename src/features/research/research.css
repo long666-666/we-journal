@@ -213,6 +213,11 @@
 .rs-progress { color:#654528; background:#faf1e4; display:flex; flex-wrap:wrap; align-items:center; gap:12px; border-radius:10px; padding:14px; margin-bottom:14px; font-size:.92rem; }
 .rs-progress span { flex:1; min-width:min(14em,100%); line-height:1.55; overflow-wrap:anywhere; }
 .rs-progress .rs-link { margin-left:auto; }
+.rs .rs-draft { margin-top:14px; border:1px solid #ead7bb; }
+.rs .rs-draft strong,.rs .rs-draft small { display:block; }
+.rs .rs-draft strong { margin-bottom:3px; }
+.rs .rs-draft small { margin-top:4px; color:#795b3d; font-size:.86rem; }
+.rs .rs-draft-tag { display:inline-block; margin-right:8px; padding:2px 6px; border-radius:5px; color:#784914; background:#f8ead4; font:600 .78rem/1.6 system-ui,sans-serif; vertical-align:middle; }
 .rs-progress svg,.rs-run-progress svg { flex:none; animation:rs-spin 1.1s linear infinite; }
 @keyframes rs-spin { to { transform:rotate(360deg) } }
 .rs [role=alert] { background:#fff0e5; color:#983714; padding:12px; margin:8px 0; border-radius:8px; font-size:.92rem; }

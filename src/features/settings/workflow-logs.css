@@ -22,6 +22,7 @@
 .workflow-logs__run-title time, .workflow-logs__step-title small, .workflow-logs__range { color: var(--muted); font-size: .82rem; }
 .workflow-logs__state { flex: none; border: 1px solid var(--line); border-radius: 2rem; padding: .05rem .4rem; font-size: .75rem; color: var(--muted); }
 .workflow-logs__state[data-state='running'] { color: #855217; background: #fff4de; border-color: #f1dbad; }
+.workflow-logs__state[data-state='partial'] { color: #8a4d1a; background: #fff2e2; border-color: #e9cba9; }
 .workflow-logs__state[data-state='done'] { color: #365f42; background: #edf5e9; border-color: #d3e4cd; }
 .workflow-logs__state[data-state='failed'] { color: #a33224; background: #fff0e9; border-color: #f1ccbd; }
 .workflow-logs__range { margin: 0 .8rem; }

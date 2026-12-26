@@ -18,6 +18,7 @@ export interface LocalWechatStatus {
   wechat: { running: boolean; processCount: number }
   accounts: LocalWechatAccount[]
   murmurKeyAdopted?: string[]
+  searchedRoots?: string[]
   stateDirectory: string
   busy?: boolean
 }

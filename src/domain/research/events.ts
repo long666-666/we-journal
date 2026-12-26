@@ -145,7 +145,8 @@ function topicResult(skill:ReturnType<typeof effectiveSkill>,rows:Message[],hits
       }
       if(actors.length===2)metrics.push({label:'两人都提到的日子',value:[...dates.values()].filter(s=>s.size===2).length+' 天',
         detail:'当天双方各有相关记录'})
-      metrics.push({label:'最常聊的内容',value:groups[0].label,detail:groups[0].items.length+' 条相关记录'})
+      if(skill.intent==='study')metrics.push({label:'跨日再次提到的对象',value:revisited+' 个',detail:'按发言人和对象分别去重，不代表实际参与次数'})
+      else metrics.push({label:'最常聊的内容',value:groups[0].label,detail:groups[0].items.length+' 条相关记录'})
     }
     else for(const s of actors) metrics.push({label:sideName[s]+'发出',value:count(hits,s)+' 条'})
     if(groups.length>1) {
@@ -229,7 +230,7 @@ export function buildStudy(input:ResearchSkill,rows:Message[],raw:Extraction[]|u
   }
   if(!local) {
     result.events=merged.events
-    result.materials=storyMaterials(rows,merged.events)
+    result.materials=storyMaterials(rows,merged.events,skill)
     if (skill.kind!=='topic' && merged.hits.length<3) result.caseStudy=true
   }
   result.coverage=coverage

@@ -54,6 +54,16 @@ test('writing sends compact verified figure summaries only, with no raw series, 
   ].map(x=>[{...cards[0],...x}])])assert.throws(()=>plan({figures}),{status:400})
 })
 
+test('a saved topic-transition title cannot block writing or a retry; private inferences stay out of optional plots',()=>{
+  const sequence={key:'sequence',kind:'flow',title:'话题是怎么拐弯的？',insight:'先聊英雄，再约开黑。',caption:'统计对话中的话题变化。'}
+  const unsuitable={...cards[0],insight:'根据聊天推断对方是不是弯的'}
+  const current=plan({figures:[sequence,unsuitable]})
+  assert.deepEqual(current.payload.figures,[{...sequence,title:'我们从什么话题聊到了什么？'}])
+  assert.doesNotMatch(JSON.stringify(current.payload),/是不是弯的/)
+  assert.deepEqual(current.parse(withKeys(['sequence','monthly'],[])).sections[0].figureKeys,['sequence'])
+  assert.throws(()=>createPlan({goal:'根据聊天推断对方是不是弯的'}),{status:400})
+})
+
 test('unknown, duplicate and malformed model plot choices cannot discard the article or invent facts',()=>{
   const current=plan()
   const raw=withKeys(['bad','monthly','monthly',null,3,'time-1','overlap'],['monthly','overlap','missing'])

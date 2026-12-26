@@ -147,7 +147,7 @@ export default function LocalWechatCard({ onArchive, busy = false }: LocalWechat
                     </option>)}
                   </select>
                 </label>
-              : <><strong>未找到微信数据库</strong><small>默认查找 Documents\xwechat_files。自定义路径可设置 WEJOURNEY_WECHAT_ROOT。</small></>}
+              : <><strong>未找到微信数据库</strong><small>已查找：{status.searchedRoots?.length ? status.searchedRoots.join('；') : 'Documents\\xwechat_files'}。如果微信把文件保存在其他盘，请设置 WEJOURNEY_WECHAT_ROOT 指向包含 xwechat_files 的目录（或账号目录），然后重启服务。</small></>}
           </dd>
         </div>
       </dl>

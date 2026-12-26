@@ -3,7 +3,7 @@ import { budgetRanges, defaultBudget, readBudget, saveBudget, type ResearchBudge
 import '../settings/research-options.css'
 
 const limits = [
-  ['rounds','补查轮数','仅自定义课题，每轮最多查 4 次。填 0 关闭补查。'],
+  ['rounds','补查轮数','填 0 关闭补查、抽读规划和专题查证。'],
   ['chapters','章节上限','材料足够时，按提纲分章撰写。'],
   ['concurrency','并发请求数','调低并发可减少服务商限流。'],
   ['maxCalls','模型请求上限','每份研究独立计算。'],
@@ -11,9 +11,9 @@ const limits = [
 ] as const
 
 const switches = [
-  ['scopeReview','核对主题','多批次的主题研究会再核对初筛结果，排除同名作品等无关内容。每 100 条额外请求 1 次，计入总预算。'],
+  ['scopeReview','核对主题','结合上下文核对初筛结果，每次最多 100 条。较长的对话会提前分批，计入总预算。'],
   ['sectionWriting','分章写作','自定义课题按提纲分章，再合成全文。'],
-  ['edit','独立润色','写完后再做一次语言检查。'],
+  ['edit','独立审稿','检查是否回答原问题，对照材料核实事实并润色。'],
   ['literature','自动查文献','论文模式可向 Crossref 提交通用检索词。关闭后仍可手动补查。'],
 ] as const
 
@@ -49,7 +49,8 @@ export default function ResearchOptions({onSave}:{onSave?:(value:ResearchBudget)
         onChange={e=>change({...draft,[key]:e.target.checked})}/>
         <span>{title}<small>{hint}</small></span>
       </label>)}</div>
-    <p>这份设置适用于此浏览器后续的研究。达到上限时会保留已读批次。若全文已读完但写作预算不足，可从统计版重试写作。模型输出按服务商定价另计。</p>
+    {draft.rounds>0&&Number.isFinite(draft.chapters)&&draft.chapters>=1&&<p>开放课题的全文超过 1 批时，模型可先抽读规划 1 次，再并行查证最多 {Math.min(6,Math.floor(draft.chapters))} 个专题。实际用量受总预算和并发设置限制。</p>}
+    <p>达到上限会保留已读批次。若仅写作预算不足，可打开统计底稿重试写作。模型输出按服务商定价另计。</p>
     <footer>
       {error?<span role="alert">{error}</span>:<span role="status">{dirty?'修改尚未保存，运行时仍使用已保存的设置。':status}</span>}
       <button type="button" className="button" onClick={()=>change({...defaultBudget})}>恢复默认</button>

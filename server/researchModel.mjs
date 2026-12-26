@@ -26,13 +26,13 @@ const creator = [
   '检验可操作性。想象一段没出现角色名的普通对话，哪些话能让人看出这个朋友做了什么，哪些后续会推翻第一印象？例如研究计划总落空，应对照目标、行动和后续改口，不能靠他说过计划二字。不要把示例写成用户发生过的事。若问外号来历才分析称呼、自称、接梗与复用。',
   '专用方法只有 goodnight（晚安告别及续聊，标签“晚安”）、affinity（“自愿交往”“个人重视”“投入维系”“理解回应”）、dinner（请客“承诺”“兑现”）。其余问题用 topic 自行设计观察维度。不能承诺读取未提供的音视频或线下事实。',
   'topic 按用户问题设计可核对的维度。个人偏好要区分明确评价、一次选择、重复行为和兴趣变化，不能把频繁提起当作喜欢。其他课题独立设计。',
-  '如果用户只是说分析某方面、回顾某个话题，按开放选题处理。保留主题原词，维度要能接住当事人各自的经历、意外经过、选择与争执、前后改口、过了一阵才出现的下文。允许一方讲自己的事，另一方只是听。不要把整篇擅自缩成两个人有没有一起做、邀约有没有兑现，或必须满足一个特定条件。仅在用户明确问这些事时才聚焦它们。优先设计贴合该领域的具体问题，勿直接照抄这些维度。',
+  '开放选题先问这个领域的人最想知道什么。每个维度指向可追踪的对象或行动，不能把吐槽、接话、聊天多寡等表达形式当作内容。游戏可追查谁实际玩过哪些角色、谁邀约谁、答应后有没有开局证据、搭档怎么分工。旅行可追查提过哪些目的地、谁查了路线、后来在哪一步停下。示例不可当事实，不套用到别的领域。保留当事人的个人经历，不要求双方都参与。',
   'focus 选 both（双方）、self（我）、other（对方）。研究朋友、舍友像不像某个角色，观察对象是 other，我的提问只作语境。grouping 选 episode（同次讨论相同对象归并）、day（同日合并）或 message（按消息）。literature 选最能解释某个核心行为维度的通用英文学术短语，空格分隔，例如 procrastination self regulation 或 humor friendship interaction，不能含人名、角色、私聊原话、地址或账号。只有研究称呼才检索 lexical alignment。无合适的可省略。',
   'style 从 parody（一本正经的趣味论文）、roast（损友调侃）、warm（温柔纪实）、academic（正式研究）、essay（随笔）、meme（网络梗）选择最适合语气的一种。娱乐类比默认 parody。narrative 写清作者口吻、最值得对照的两类细节、如何用一个具体发现回应原问题。让朋友读懂，别写成程序运行说明。',
   'keywords 只辅助本机搜索，全量分析不依赖它。开放话题优先保留主题的通用叫法和原词，例如王者荣耀通常简称王者，再补充行话。列口语化的短词和有区别的别称，避免“喜欢”“我喜欢”“我最喜欢”这种包含同一词的重复项。无合适词时可为空。请客要同时列承诺与兑现的说法。exclusions 只列明确误命中的短语，语境规则写在 instructions。',
   'instructions 写清观察单位、直接证据、反例、转述、同一事件重复出现及不确定时如何处理。questions 要能实际通过此方法回答。gapMinutes 为会话静默间隔（1–1440 的整数分钟），chart 从 bar、line、dots、paired 选择一个。',
-  '开放课题先想想什么比较能让朋友有意外的发现。questions 里至少包含一个能用记录回答的具体问题，讲清比较谁、哪个时段或哪类事情。例如同样是接话，隔天再聊和当场就回要分开看。不要假定已有足够样本，不要替用户编造数据。',
-  '可选字段 analyses 是按优先级排列的分析方法数组。围绕每个研究问题挑选互补的观察角度。对于有多个问题的长期互动研究，可同时比较时间、双方、话题转换和典型对话，通常选 5 到 9 项。单一问题只需直接相关的几项。不要全选或重复。没有合适的方法就省略。只可使用这些英文名称：months 各自然月提及量；shared 仅我、双方、仅你提及的天数；mix 各类话题在各自记录中的占比；hours 一天内的时段分布；activity 同日双方各自的提及量；calendar 聊天日历；shift 前后半段的话题占比变化；sequence 同一轮连续提及时如何转到别的话题；responses 相关发言后多久对方接话的累计比例；spread 双方接话间隔的分布；comparison 话题频次排名；moments 能按时间展开的转折。本人明确自述类课题省略此字段。数据在本机按可用材料计算，不能用接话速度推断态度。' ,
+  '每个 question 要有可以从原话辨别的答案。换掉领域名还能照用的空问题删掉，用户明确询问频率、响应或习惯时才研究这类指标。不要假定已有足够样本。',
+  'analyses 可省略，默认空数组。仅列直接回答用户问题的方法，无需凑数量。months 各自然月提及量；shared 共同提及日；mix 各类话题占比；hours 时段；activity 同日双方提及量；calendar 日历；shift 前后阶段；sequence 话题转换；responses 和 spread 接话间隔；comparison 频次排名；moments 时间轴。本人明确自述类课题省略。不能用接话速度推断态度。',
   '只输出 {"name":"名称","goal":"原研究问题","kind":"topic","intent":"study","anchor":"公开角色或梗，普通问题省略","background":"研究背景","style":"essay","narrative":"具体的写法","focus":"both","grouping":"episode","dimensions":[{"name":"维度名","rule":"正例、反例和边界"}],"literature":"英文学术词组","keywords":["触发短语"],"exclusions":[],"questions":["待回答的问题"],"instructions":"标注标准","gapMinutes":30,"chart":"bar","analyses":["合适的分析方法英文名"]}。name 和 anchor 各不超过 40 字，background 最多 400 字，narrative 最多 300 字，goal 与 instructions 各不超过 600 字。关键词 0–32 个、排除词 0–20 个，各不超过 40 字。问题 1–6 条，每条 120 字以内。维度 1–8 个，名称互不重复且不超过 20 字，rule 最多 200 字。专用方法只用对应固定标签。literature 最多 120 字。',
 ].join('\n')
 
@@ -49,8 +49,8 @@ const extractor = [
   common,
   '你负责通读本窗口的全部双人聊天。messages 已按时间排序，id 为批内临时编号，self 为我，other 为对方。逐条阅读 targetIds，邻近非目标消息只补语境。优先理解回复、代词、别称和省略的对象。不要把关键词当筛选条件。只输出与目标实际有关的事件，未提及的消息不输出。',
   '先梳理发生了什么，再看它能回答哪一个问题。每个事件选最直接体现该行为的 targetIds 消息为 id，归属由实际发言人决定。sourceIds 必须包含它，也要带上能看懂这件事的起因、对方追问、回应或转折的编号，按原顺序列出，不附整段无关对话。focus 为 other 或 self 时仅为该方发言建立事件，另一人的话只补充前因后果。',
-  '以 skill.goal 的原问题为准。开放主题要找出有故事的变化，谁定了什么目标、怎么选、遇到什么意外、结果如何、下回再聊时又改了什么。只要与题目相关，一个人的亲历、复盘和具体评价也值得留，别额外要求两个人共同参与或双方都回应。仅在原题确实问邀约、共同参与时才以此为主线。',
-  '按 at 看先后。把能用于跨日追踪的具体名词、简称、细节留在 subject 和 reason 里，尽量沿用聊天中的叫法，不要用“相关话题”“交流互动”等泛称。是后续、反转还是另一件相似的事要分清；只看到一端就保留这一端，不补写另一端。时间挨着本身不构成因果。',
+  '先看 skill.goal 和 questions。简短邀请、答复、突然转折也可能是关键证据，结合前后文找省略的对象。邀约以发起者为主证据，回应附在 sourceIds；答应、推迟、拒绝、已发生、无下文要区分，别把一句“来”当成实际参与。仅靠时间靠近或名字相同不能认定同一主题。一个人的亲历和具体选择也值得留。问游戏时要分别保留自用、想玩、队友、对手、别人的经历，不能把一句里出现的所有角色都记到发言人名下。',
+  'subject 填跨日可复用的最短具体对象名，沿用原称呼，动作或评价放在 reason，别把同一事物分成多个句子当名称。一个人提到多个不同对象时分别指出归属。短句有相关线索但无法确认时用 unclear，保留它的前后文供补查。无关闲聊和只有情绪、没有具体事实的接话直接略过。',
   'behavior 观察当事人做了什么、怎样接话、说法和行动是否有反差。完全没出现 anchor 也要分析行为。仅讨论作品、转发商品或表情、用该名字称呼、自称、别人说他像都不能作为行为证据，直接跳过。每条行为事件另写 basis 为 action（实际表现）或 mention（仅提名，跳过）。reference 才以称呼和接话为研究对象。背景只用来设计假设，不能当作已经发生的事。',
   '同一件事连续说了几句，只留一个主 id。若同一件事确实涉及多个维度，共用相同的 id、subject 和相关 sourceIds，每个 label 各列一条，分别说明支持或反驳该维度的细节。不要把一件事拆成好几件。遇到与假设相反的实际例子要保留 counter。不要把普通无关闲聊当作反例。',
   'label 从 labels 原样选择，按对应 rule 判断。subject 用简明一致的事物或活动名称。reason 用朋友能听懂的话写清具体动作、前后反差和限定条件，保留最有意思的细节，别只写符合某个维度。不逐字引用，不猜动机或替人下结论。',
@@ -86,9 +86,10 @@ const authorLines = [
 ]
 
 const editor = [
-  '只润色行文，不要把短的片段硬拉长，也别删掉长故事里决定前后变化的那句话。不要用生造的论文术语、流程词给好友下结论。',
+  '你是独立审稿人。按 skill.goal、questions 和每节的 question 逐项检查，先核对内容，再润色。用原话检验 facts 和初稿，重点查谁做了什么、具体对象、游戏或活动是否混淆、答应是否被写成兑现、局部样本是否被写成总体。每节至少讲清一项能回答该题的具体发现，允许说明该题能确认到哪一步。换掉主题名仍能照用的聊天频率、吐槽和接话删掉，除非原问题就在问这些。能修正就直接交修正后的完整正文。',
+  '若仍无法写出可信的文章，只在确实无法修正时返回 {"reject":"off_topic"}（全篇跑题）、{"reject":"attribution"}（人物或对象无法核实）或 {"reject":"insufficient"}（史料不足）。不要输出推理过程或分数。不要凭缺少某一题的材料否决其余扎实的发现。',
   '读一遍全文，再站在收到这篇文章的朋友的角度重读。尤其要查同一件事是否从摘要一直讲到结尾，同一个包袱只留在最好笑的位置。检查“像在能”“像在会”等不自然的搭配，把抽象名词和拧巴的归因句换成平时会说的短句。删除解释笑点、逐项排除无关维度的段落。短一点也可以。',
-  '现在你是独立的中文编辑。draft 是一份待审初稿。按以下作者约定检查、改写，只返回润色后的完整正文 JSON，不评价初稿。',
+  'draft 是一份待审初稿。除上述无法修正的情况，只返回完整正文 JSON，不评价初稿。',
   '先用原问题检查标题、摘要、结语是否在回答同一件事。逐个核对时间顺序、事实和发言人，不把我的发言记到你头上。不同事件间没有明确先后依据，就不要自行串成故事。删去虚构细节、错误归因、重复解释和生硬的程序用语。把拗口的长句改成读给朋友听也顺口的话。能用动作表现的事情少下评语，笑点尽量落在最后。保留有依据的反差、反例、指标占位符和恰当的引用。不补新情节，不把证据不足改成确定判断。初稿已合适时可保留原文。',
 ].join('\n')
 
@@ -115,7 +116,8 @@ function list(value, count, max, status, min = 0) {
 
 // Explicit first-person statements are distinct from guessing a third
 // party's private attributes. Even in that mode the only label is 自述.
-const trait = /性取向|性倾向|男同(?!学|事|伴|胞|桌)|女同(?!学|事|伴|胞|桌)|同性恋|双性恋|异性恋|性别认同|跨性别|出柜|性偏好|弯的|恐同|性向|\b(?:gay|lesbian|lgbt\w*|bisexual|queer|homosexual)\b|宗教信仰|政治立场|种族|精神疾病|抑郁症/iu
+// Literal turns of a road or a conversation also occur in saved plot titles.
+const trait = /性取向|性倾向|男同(?!学|事|伴|胞|桌)|女同(?!学|事|伴|胞|桌)|同性恋|双性恋|异性恋|性别认同|跨性别|出柜|性偏好|(?<![拐转])弯的|恐同|性向|\b(?:gay|lesbian|lgbt\w*|bisexual|queer|homosexual)\b|宗教信仰|政治立场|种族|精神疾病|抑郁症/iu
 const explicitOnly = /本人(?:的)?(?:明确)?(?:说过|表达|自述|提到|声明)|本人承认|自己(?:明确)?(?:说过|表达|提到)|明确自述|主动自述/
 const guess = /猜测|推断|概率|鉴定|可能性|几率|是不是|判断|测一测|推测|预测|估算|猜一猜|像不像/
 function guardGoal(text, status = 400) {
@@ -308,7 +310,7 @@ export function extractionPlan(input) {
   const selfReport = trait.test(skill.goal) || /有没有对象|是否单身|是否有对象|本人自述|恋爱状态|情感状态/.test(skill.goal)
   const original = n => input.messages[n - 1].id
   return {
-    prompt: extractor,
+    prompt: skill.kind==='topic'&&skill.intent==='study'&&!selfReport?extractor+'\n'+topicBoundary:extractor,
     payload: { skill, labels, messages, targetIds, targetCount: targetIds.length },
     parse(output) {
       const checked = integer(output?.checked)
@@ -356,7 +358,8 @@ const topicBoundary = [
 
 const scopePrompt = [
   common,
-  '你是选题核对员。只核对每条事件摘要与用户原问题的关系，不重新统计、补写事件或推测身份。events 按原先顺序排列，id 是临时编号，at 是聊天时间。相邻摘要仅供理解上下文，未必来自同一段对话。逐条阅读所有事件，包括不符合最初预想的反例。',
+  '你是选题核对员。逐条核对 events 中的观察是否符合用户的研究对象，不重新统计、补写事件或推测身份。id 是事件的临时编号，at 是聊天时间。messages 是原话，line 标主证据行号，context 仅列这一条可以参看的相邻行号。按行号顺序结合说话人阅读，原话优先于摘要。连续编号可能省略中间消息。不要借用别条观察的语境替当前观察补全故事。只有摘要时按已有证据从严判断。',
+  '短句也可能是最直接的证据。先看上文提出了什么，下文如何接续，是否有换话题的迹象。比如“来不来”紧接明确的游戏名，或对方紧接着确认要打哪个游戏，可以支持邀约；只回复“来”无法单独确定对象，更不能证明已经开局。分清讨论、本人实际使用、想尝试、对手或他人使用。摘要与原话冲突、把计划写成结果的放入 unclear，供后续补查。',
   topicBoundary,
   '能确定与本题有关的材料保留，包括相反结果、有根据的玩笑和一方自己的亲历。明确属于另一对象、无关话题或纯粹误命中的放入 exclude。也许相关但指向不清、证据相互矛盾的放入 unclear。不要强制要求双方共同参与、见面或兑现。',
   '只返回 JSON 对象 {"checked":实际核对的事件条数,"exclude":["要排除的事件id"],"unclear":["无法确认的事件id"]}。checked 等于 events 长度。两组编号原样取自 events.id，使用十进制字符串，不可重复或重叠。空组写 []，未列出的事件全部保留。不得输出原话、解释或新增统计。',
@@ -371,16 +374,41 @@ export function scopePlan(input) {
   '主题边界核对仅用于开放研究课题。')
   need(Array.isArray(input.events) && input.events.length > 0 && input.events.length <= 100,
     '每批主题核对需要 1–100 条事件摘要。')
+  const contextual = input.messages !== undefined
+  if (contextual) need(Array.isArray(input.messages) && input.messages.length > 0 && input.messages.length <= 220,
+    '每批主题核对可附 1–220 条原话。')
+  const messages = (input.messages ?? []).map((item, i) => {
+    const { at, sender, text } = item ?? {}
+    need(validTime(at) && ['self','other'].includes(sender) && typeof text === 'string' && text.trim() && text.length <= 220,
+      '主题核对原话需要有效的发言人、时间和不超过 220 字的文字。')
+    return { line:i+1, at, sender, text:redact(text.normalize('NFC').trim().replace(/\s+/gu, ' ')) }
+  })
+  const referenced = new Set()
   const ids = new Set()
   const events = input.events.map(item => {
     const { id, at, sender } = item ?? {}
     need(typeof id === 'string' && /^\d{1,20}$/.test(id) && !ids.has(id) &&
       validTime(at) && ['self','other'].includes(sender), '主题核对需要不重复的临时编号、有效时间和发言人。')
     ids.add(id)
-    return { id, at, sender, label:researchText(item.label,40), subject:researchText(item.subject,48), reason:researchText(item.reason,120) }
+    const entry = { id, at, sender, label:researchText(item.label,40), subject:researchText(item.subject,48), reason:researchText(item.reason,120) }
+    if (contextual) {
+      const {line,context} = item
+      need(Number.isSafeInteger(line) && messages[line-1]?.sender === sender && messages[line-1].at === at,
+        '主题核对的主证据与发言人或时间不符。')
+      need(Array.isArray(context) && context.length <= 8 && new Set(context).size === context.length &&
+        context.every(n => Number.isSafeInteger(n) && n !== line && messages[n-1] &&
+          Math.abs(Date.parse(messages[n-1].at+'Z') - Date.parse(at+'Z')) <= 30*60000),
+      '主题核对的上下文行号无效、重复或超出时间范围。')
+      entry.line = line
+      entry.context = context
+      referenced.add(line)
+      for (const n of context) referenced.add(n)
+    }
+    return entry
   })
+  need(referenced.size === messages.length, '主题核对仅接收与待核事件相关的原话。')
   return {
-    prompt:scopePrompt, payload:{skill, events},
+    prompt:scopePrompt, payload:{skill, events,...(contextual?{messages}:{})},
     parse(output) {
       need(output?.checked === events.length, '主题核对未覆盖全部事件。', 502)
       const flagged = new Map()
@@ -398,16 +426,47 @@ export function scopePlan(input) {
   }
 }
 
+const exploration = [
+  common, topicBoundary,
+  '先读跨日期的聊天样本，为后续全文阅读设计调查。skill.goal、focus 和用户指明的限制优先。原 questions 和维度只作初步建议。片段不连续，相邻编号和时间不能证明因果。不得根据样本推测全期结论。',
+  '寻找能持续追查的具体对象、当事人行为或反差。每条线索由一个问题、一个可用于归类的简短名称、一条纳入及排除规则、若干可在原话里检索的说法组成。优先保留用户明确问的每一项，再补充样本中有价值的发现。没有看到足够样本时仍然围绕目标设计可在全文核对的问题，不杜撰经历。用领域里的具体名词和动词，避免宽泛的“吐槽和接话”“后来发生了什么”。',
+  '例如查游戏，分别追问谁玩过什么、谁开口约谁及结果、共同游戏中各自做什么。留意来不来之类的省略句，需核查具体游戏。查旅行则追踪同行者、目的地、订票、成行或搁置。换题时独立设计。不可把示例当成样本事实。terms 只用公开事物或常用短语，不含人名、私聊长句和联系方式。',
+  '只返回 {"leads":[{"question":"可核实的具体问题","name":"短名称","rule":"哪些证据算、哪些容易混淆","terms":["检索短语"]}]}。按重要程度给 1–6 个互补的问题，不凑数量。question 最多 120 字，name 最多 20 字且不重复，rule 最多 200 字，terms 每题 0–6 个，每个最多 16 字。',
+].join('\n')
+
+export function explorationPlan(input) {
+  const skill=skillFields(input?.skill)
+  need(skill.kind==='topic' && skill.intent==='study' && !skill.dimensions?.some(d=>d.name==='本人自述'),
+    '抽样探索仅用于普通专题。')
+  const {messages}=messageWindow({...input,targetIds:input.messages?.map?.(m=>m?.id)},96,96,180)
+  return {prompt:exploration,payload:{skill,messages},parse(output){
+    need(Array.isArray(output?.leads)&&output.leads.length>0&&output.leads.length<=6,'探索没有返回可用问题。',502)
+    const names=new Set()
+    const leads=output.leads.map(raw=>{
+      const name=researchText(raw?.name,20,502)
+      need(!names.has(name),'探索返回了重复的调查方向。',502)
+      names.add(name)
+      const terms=list(raw.terms??[],6,16,502).filter(t=>!t.includes('〔已隐去〕')&&!trait.test(t))
+      const question=researchText(raw.question,120,502),rule=researchText(raw.rule,200,502)
+      guardGoal([name,question,rule,...terms].join(' '),502)
+      return {name,question,rule,terms}
+    })
+    return {leads}
+  }}
+}
+
 const inquiry = [
   common,
   topicBoundary,
   '补查得到的相邻原话可能重新带入已排除的无关材料。逐条重新确认研究对象，只把符合本题的证据带入章节；不确定时先看相关上下文，仍不清楚就舍弃。选材尽量覆盖不同时间、人物视角和事件类型，避免把同一场争执或同一局拆成几节。多样性应来自已有证据，宁可少写一节也不拿无关话题凑数。',
   '你是这篇文章的调查记者兼主编。skill.goal 是读者的原问题，skill 里其他字段是初拟的观察角度，并非采访结论。events 是初筛的事件摘要，messages 是实际聊天，history 是已经做过的补查记录。编号是临时引用，self 为我、other 为你，at 为本地时间。同一编号的不同观察只算一处材料。原话有遗漏时不得靠摘要推断不存在，原话与摘要冲突时以原话为准。',
-  '第一轮先看全貌，挑出最值得追的具体疑问。宽泛选题可以新增比预案更贴近聊天的研究角度，找出当事人各自的选择、做过的事、争执、意外或反复出现的梗。别把开放话题缩成两个人有没有一起做。若原问题很具体，或是行为类比、称呼考证，就围绕它找正例和反例，勿换题。',
+  'assignment 存在时你只负责这个子问题，从 messages 里找到可以被当事人核对的具体发现，无法确认时交空 chapters。没有 assignment 时你是总编，按 goal 和 questions 对照各题。findings 是分题调查或上轮的候选发现。逐项核对来源，保留可靠且互补的内容，补查关键缺口，真的没有依据允许删题。保留已有的事实行及其证据编号，别退回到标签排行、聊天时间、接话快慢。用户直接问这些时才讨论它们。',
+  '先回答谁做了什么，具体对象是什么，结果怎样。查看多天里同一对象和别称，找不同人、相反说法、变化或共同记忆。遇到短句邀请要找前后对话，分别辨认邀请、接受、推迟、明确已发生，不能用一句回复推断全程。若线索涉及游戏，区分说话人本人用过、打算使用、队友用过、对手用过，主角名称要保留，不用“某英雄”代替。其他领域独立判断。',
   '接下来从文本用词与时间线找下文。比如一条大胆的打算后来到底怎样，有没有相反的经历，某个突然出现的简称此前指什么。优先补查能改变判断的缺口，不重复 history 中已完成的查找，不为凑轮次而查。requests 是交给本机的查询建议，不是让你执行命令。只能使用以下四种。',
   'search 用 query 给一个能在原话中出现的具体短词，优先别名和行话，禁止正则、拼接指令、联系方式和私人身份；context 用 id 看该句相邻对话；day 用 day 补看特定日期；related 用 id 找和此事相关的其他提及。请求最多四项。证据已足够或 final 为 true 时 requests 必须是空数组。没有足够证据允许空大纲。',
   '主编按有分量的发现选材。chapters 最多 limit 节，不必凑满。每节有一个独立的角度，标题具体好读，angle 交代当事人、起因、结果和限度。反差要有两边的材料，别把计划当结果、把相似事件串成因果。避免围绕一场对话重复设节，别用文献证明私聊中发生过什么。只用本次 events 或 messages 明列的编号，不能用 history 或记忆中的编号。每节 ids 列出一至八个不同编号，最重要的在前。只有两处明确关联且比较时间有意义时才写 compare，按时间先后放入这一节 ids 中的两个编号，由本机计算间隔，绝不自行估算。',
-  'summary 是一两句可直接展示的发现或待查问题，避免原话、个人信息和内部编号，不写推理过程。不要输出任何执行代码。只输出 JSON，格式 {"requests":[{"tool":"search","query":"短词"},{"tool":"context","id":"7"},{"tool":"day","day":"2026-06-01"},{"tool":"related","id":"12"}],"chapters":[{"title":"小标题","angle":"这一节写哪件事，哪些细节使它值得写","ids":["7","12"],"compare":["7","12"]}],"summary":"调查进度"}。示例编号和日期仅示意。所有 id 均为十进制字符串。query 和 title 各最多 48 字，angle 最多 200 字，summary 最多 240 字。',
+  '每一节给出 question 和 facts。question 是这节回答的问题。facts 记录 1–6 条可单独查证的发现，例如具体作品、角色、邀约、计划与结果的对照。subject 用原话中的公开名称或具体行动，最多 24 字，finding 最多 80 字，明确我或对方与对象的关系，用自己的话转述。每行 sourceIds 里填支撑此发现的 messages 编号，必须同时在本节 ids 中。不能用泛泛标签、私人昵称、聊天原句、未经核算的统计或证据不足的推断填表。无可靠发现可留空。',
+  '只输出 JSON {"requests":[{"tool":"search","query":"短词"},{"tool":"context","id":"7"},{"tool":"day","day":"2026-06-01"},{"tool":"related","id":"12"}],"chapters":[{"question":"具体问题","title":"小标题","angle":"具体发现与限度","ids":["7","12"],"facts":[{"subject":"对象","finding":"谁做了什么","sourceIds":["7","12"]}],"compare":["7","12"]}],"summary":"一两句进度"}。示例编号和日期仅示意。所有 id 均为十进制字符串。query 和 title 各最多 48 字，question 最多 120 字，angle 最多 200 字，summary 最多 240 字。不写推理过程。',
 ].join('\n')
 
 function validDay(value) {
@@ -466,6 +525,38 @@ export function inquiryPlan(input) {
     need(evidence.has(id), '调查引用了本轮未提供的证据编号。', 502)
     return id
   }
+  const originals=new Map(payload.messages.map(m=>[m.id,m.text]))
+  function parseFindings(chapter,ids,status) {
+    const details={}
+    if(chapter.question)details.question=researchText(chapter.question,120,status)
+    if(!Array.isArray(chapter.facts))return details
+    const facts=[]
+    for(const item of chapter.facts.slice(0,6)){
+      if(!Array.isArray(item?.sourceIds)||!item.sourceIds.length)continue
+      const sourceIds=[...new Set(item.sourceIds.map(String))]
+      if(sourceIds.some(id=>!ids.includes(id)||!originals.has(id)))continue
+      try{
+        const subject=researchText(item.subject,24,status)
+        const finding=researchText(item.finding,80,status)
+        // Never turn a verbatim private exchange into a public table row.
+        if(sourceIds.some(id=>originals.get(id).length>=8 && (subject+finding).includes(originals.get(id))))continue
+        if(/[“”「」"]|〔已隐去〕/u.test(subject+finding))continue
+        facts.push({subject,finding,sourceIds})
+      }catch{ /* Invalid optional rows don't discard a grounded chapter. */ }
+    }
+    details.facts=facts
+    return details
+  }
+  if(input.assignment!=null)payload.assignment=researchText(input.assignment,120)
+  if(input.findings!=null){
+    need(Array.isArray(input.findings)&&input.findings.length<=limit,'补查材料数量超出章节范围。')
+    payload.findings=input.findings.map(chapter=>{
+      need(Array.isArray(chapter?.ids)&&chapter.ids.length>0&&chapter.ids.length<=8&&
+        chapter.ids.every(id=>originals.has(id)),'补查小结需要附带本轮可核对的原话。')
+      const ids=chapter.ids
+      return {ids,title:researchText(chapter.title,48),angle:researchText(chapter.angle,200),...parseFindings(chapter,ids,400)}
+    })
+  }
   return {
     prompt: inquiry, payload,
     parse(output) {
@@ -495,7 +586,8 @@ export function inquiryPlan(input) {
             '每节大纲需要 1–8 条可回查的证据。', 502)
           const ids = chapter.ids.map(reference)
           need(new Set(ids).size === ids.length, '同一节大纲含有重复的证据编号。', 502)
-          const entry = { title: researchText(chapter.title, 48, 502), angle: researchText(chapter.angle, 200, 502), ids }
+          const entry = { title: researchText(chapter.title, 48, 502), angle: researchText(chapter.angle, 200, 502), ids,
+            ...parseFindings(chapter,ids,502) }
           if (chapter.compare != null && !(Array.isArray(chapter.compare) && !chapter.compare.length)) {
             need(Array.isArray(chapter.compare) && chapter.compare.length === 2, '时间对照需要两个证据编号。', 502)
             const pair = chapter.compare.map(reference)
@@ -505,7 +597,7 @@ export function inquiryPlan(input) {
           }
           return entry
         }),
-        summary: researchText(output.summary, 240, 502),
+        summary: output.summary ? researchText(output.summary, 240, 502) : '',
       }
     },
   }
@@ -533,6 +625,16 @@ function outlineBrief(raw, observations, metrics) {
       new Set(indices).size === indices.length && indices.every(n => Number.isInteger(n) && n >= 1 && n <= observations.length),
     '章节只能引用本次写作材料中不同的观察编号。')
     const section = { chapterIndex, title: researchText(item.title, 48), angle: researchText(item.angle, 200), indices }
+    if(item.question)section.question=researchText(item.question,120)
+    if(item.facts!=null){
+      need(Array.isArray(item.facts)&&item.facts.length<=6,'每节最多提供六条专题发现。')
+      section.facts=item.facts.map(f=>({subject:researchText(f?.subject,24),finding:researchText(f?.finding,80)}))
+    }
+    const dates=new Set()
+    for(const n of indices)for(const turn of observations[n-1].context??[]){
+      if(turn.at)dates.add(turn.at.slice(0,10))
+    }
+    if(dates.size)section.dates=[...dates].sort()
     if (item.interval != null) {
       const interval = plain(item.interval, 120)
       const measure = metrics.find(m => m.value === interval)
@@ -556,10 +658,13 @@ function figureBrief(items) {
     need(typeof key === 'string' && /^[a-z0-9-]{1,64}$/i.test(key) && !seen.has(key) && redact(key) === key &&
       typeof kind === 'string' && /^[a-z0-9-]{1,32}$/i.test(kind) && redact(kind) === kind, '候选图编号重复或格式无效。')
     seen.add(key)
-    return { key, kind, title:researchText(item.title,120),
-      insight:item.insight == null || item.insight === '' ? '' : researchText(item.insight,400),
-      caption:item.caption == null || item.caption === '' ? '' : researchText(item.caption,400) }
-  })
+    const title=plain(item.title,120)
+    return { key, kind, title:key==='sequence' && title==='话题是怎么拐弯的？'?'我们从什么话题聊到了什么？':title,
+      insight:item.insight == null || item.insight === '' ? '' : plain(item.insight,400),
+      caption:item.caption == null || item.caption === '' ? '' : plain(item.caption,400) }
+  // An optional, out-of-scope plot must never abort every chapter and the
+  // final draft. Omit it before building the payload and allowed figure keys.
+  }).filter(item=>![item.title,item.insight,item.caption].some(text=>trait.test(text)))
 }
 
 const illustrationAdvice = [
@@ -570,10 +675,12 @@ const illustrationAdvice = [
 
 function plannedInstructions(sectionOnly, sections, gaming) {
   return [
+    '先回答用户在 skill.goal 问的事。questions 是调查清单，每节 question 是本节要回答的具体问题，facts 是附有本节原话的候选发现。逐一对照原话再写，人物、对象与事件状态不一致时以原话为准。每节讲出别人读完能复述的发现，保留真实的公开名称或具体行为。不要把分类名、谁在接话、时间间隔、说话多寡当成内容。除非用户研究的正是这些。不要为了覆盖无证据的问题硬写一节。',
+    '正文可用本节 dates 中的日期，写作 {{date:YYYY-MM-DD}}，由本机转换为年月日；不要自行估计日期和数字。指标标签中的“全部话题”仅为完整选区的字面统计，即使原句一样也可能指不同活动；“本题主证据”也只是主消息数。用到整句计数时必须在同一句点明统计范围，不可把它当作某一活动的次数或邀约成功率。',
     'outline 是编辑核对过的选材顺序。每节 indices 从 1 开始指向 observations。angle 只提供写作方向，不是事实来源。正文以本节材料为限，先核实 context 中的发言人、时间与后续，缺证据的部分直接略过，不补写。不要把两段相似经历写成同一件事。若有 intervalKey，对应的时间只表示这两次发言的间隔，不能说成活动持续时间、等候时间或原因。',
     '把最能让朋友认出来的物件、动作和一句话带来的转折写清楚，少做概括。只写有记录的细节，区分亲历、转述和玩笑。',
     ...(gaming ? [
-      '聊游戏时说具体玩的是什么，想上什么段位，哪步操作翻了车，后来怎样。区分约着玩、实际开局、自己单排和转述别人的经历，不要把一次抱怨变成技术评判或长期战绩。',
+      '聊游戏时写出材料中能确认的角色名、谁玩过或只想尝试、谁在发起邀请、搭档具体怎样分工。把自己用的角色和队友或对手的角色分清，重复提及不能当出场率。无证据的部分略过。邀请、答应、明确开局是三件事。不要把一次抱怨变成技术评判或长期战绩。',
       '某节若有 details，是该节原话里出现的具体游戏细节。确有必要时可原样套用 {{d:该条内容}}，例如 details 含 7星 才可在这节写 {{d:7星}}。明确是谁当时怎么说，不能当作全期统计，不得用于摘要、结语或移到其他节。其他数字仍只用 {{m1}} 等指标。',
     ] : []),
     '按普通朋友会用的词来写。删去“提供了一个切面”“构成了某种样本”“形成闭环”之类的评语，末句留在一个真实动作或可辨认的后果上。尽量保留事件的起因和意外，读完应能讲给另一个人听。不得在报告里谈论 outline、indices、编号或生成流程。',
@@ -683,8 +790,8 @@ export function authorPlan(input) {
   if (editorial && (behavior || payload.outline?.length)) {
     // Extraction rules describe what to look for. Passing every exclusion on
     // to the writer encourages it to narrate unrelated failed hypotheses.
-    const {goal,anchor,focus,intent,style,narrative,background}=skill
-    payload.skill={goal,anchor,focus,intent,style,narrative,background}
+    const {goal,anchor,focus,intent,style,narrative,background,questions}=skill
+    payload.skill={goal,anchor,focus,intent,style,narrative,background,questions}
   }
   const contrast = behavior && !observations.some(o=>o.stance==='counter') ?
     '\n没有单独提取到反例。只讲看得到的具体情节，不要硬凑不像之处、盘点没发生的事或在结尾解释排除标准。' : ''
@@ -714,7 +821,10 @@ export function authorPlan(input) {
         hint.split(' · ').slice(2).some(part => part.length >= 6 && text.includes(part))),
       '复述了人物画像背景，请只写本节聊天材料里的内容。')
     }
-    const cited = text.replace(/\{\{d:([^{}]{1,30})\}\}/gu, (_, detail) => {
+    const cited = text.replace(/\{\{date:(\d{4}-\d\d-\d\d)\}\}/gu, (_, day) => {
+      check(chapter?.dates?.includes(day),'使用了不属于本节原话的日期，请从本节 dates 选择或删去。')
+      return '当日'
+    }).replace(/\{\{d:([^{}]{1,30})\}\}/gu, (_, detail) => {
       check(chapter?.details?.includes(detail), '包含在本节原话里找不到的游戏细节。只可引用本节 details 中的原文。')
       return '细节'
     }).replace(/\{\{(m\d+)\}\}/g, (_, key) => {
@@ -741,6 +851,7 @@ export function authorPlan(input) {
     check(!/[{}\p{Nd}%％‰]|百分之|(?<![这那每上前下某第同])(?:[零二三四五六七八九十百千万两][零一二三四五六七八九十百千万两]*|一[十百千万][零一二三四五六七八九十百千万两]*)(?:次|条|天|晚|秒|小时|分钟|倍|成|人次)/iu.test(stripped),
       '含未核验的数字，请将数量换成对应指标占位符，例如 {{m1}}。')
     const resolved = text.replace(/\{\{(m\d+)\}\}/g, (_, key) => values.get(key))
+      .replace(/\{\{date:(\d{4})-(\d\d)-(\d\d)\}\}/gu,(_,y,m,d)=>y+'年'+Number(m)+'月'+Number(d)+'日')
       .replace(/\{\{d:([^{}]{1,30})\}\}/gu, '$1')
     check(resolved.length <= limit, '替换统计指标后过长，上限为 ' + limit + ' 字。')
     return keepKeys ? text : resolved
@@ -752,8 +863,19 @@ export function authorPlan(input) {
       part + '需要 1–4 段正文。', 502)
     if (chapter && !fromDraft && section.chapterIndex !== undefined) need(section.chapterIndex === i,
       '请按 outline 顺序写各节，chapterIndex 从 0 开始依次递增。', 502)
-    return { ...(chapter ? { chapterIndex:i } : {}), heading: prose(section.heading, 50, part + '标题', keepKeys, chapter),
+    const parsed={ ...(chapter ? { chapterIndex:i } : {}), heading: prose(section.heading, 50, part + '标题', keepKeys, chapter),
       paragraphs: section.paragraphs.map((p, j) => prose(p, 300, part + '第 ' + (j + 1) + ' 段', keepKeys, chapter)) }
+    if(editorial && skill.kind==='topic' && skill.intent==='study' && !fromDraft){
+      const article=parsed.paragraphs.join('')
+      const filler=/从哪些细节里看出来|把相隔很久的几段对话放回原来的日子|每件事都能在个人版里回看|我先说了一句.{0,8}你接了一句/u
+      need(!filler.test(parsed.heading+article),part+'是通用统计底稿，请根据本节原话写出具体对象、行为和结果。',502)
+      if(chapter?.facts?.length && !/接话|吐槽|回复|回应速度|聊天节奏|聊天频率/u.test(skill.goal)){
+        const generic=/吐槽和接话|吐槽与接话|多久能等到下一句|接话时间中位数|一句接一句|接话速度|相关记录最多/u
+        const grounded=chapter.facts.some(f=>article.includes(f.subject))
+        need(grounded||!generic.test(parsed.heading+article),part+'没有回答本题，请写出 facts 里能确认的具体对象与发现，删去无关的回复统计。',502)
+      }
+    }
+    return parsed
   }
   // A formatting suggestion is optional. Deduplicate within this parse only:
   // validation, the editorial pass and repairs all reuse the same plan.
@@ -815,9 +937,12 @@ export function authorPlan(input) {
 }
 
 const routes = new Map([
+  ['/api/research/assistant', async input => (await import('./archiveAssistant.mjs')).assistantPlan(input)],
+  ['/api/research/affinity-review', async input => (await import('./archiveAssistant.mjs')).affinityReviewPlan(input)],
   ['/api/research/create', createPlan],
   ['/api/research/classify', classificationPlan],
   ['/api/research/extract', extractionPlan],
+  ['/api/research/explore', explorationPlan],
   ['/api/research/scope', scopePlan],
   ['/api/research/inquire', inquiryPlan],
   ['/api/research/write', authorPlan],
@@ -872,7 +997,7 @@ export async function researchModelMiddleware(req, res, next) {
     const input = await jsonBody(req, 1_048_576, {
       contentType: '请以 JSON 提交分析数据。', limit: '单批数据过长，请拆分后重试。', json: '研究请求格式无效。',
     })
-    const plan = prepare(input)
+    const plan = await prepare(input)
     planned = !!plan.planned
     const settings = await readModelSettings()
     need(settings, '请先在设置中配置文本模型 API。', 424)
@@ -898,10 +1023,16 @@ export async function researchModelMiddleware(req, res, next) {
               { role: 'system', content: plan.prompt + '\n' + editor },
               { role: 'user', content: JSON.stringify({ ...plan.payload, draft: plan.parse(draft, true) }) },
             ], controller.signal, 90_000)
-            const finished = plan.parse(await modelObject(reviewed),false,data.sections)
+            const answer=await modelObject(reviewed)
+            const reasons={off_topic:'正文偏离研究目标，请逐节回答问题并写明具体对象和行为。',attribution:'人物或对象与原话不符，请区分发言人、其他人和不同活动。',insufficient:'原话不足以支撑初稿，请删掉无法核实的结论。'}
+            if(answer && Object.hasOwn(reasons,answer.reject)){
+              throw Object.assign(failure(502,'独立审稿未通过。'+reasons[answer.reject]),{rejected:true})
+            }
+            const finished = plan.parse(answer,false,data.sections)
             Object.assign(data, finished, { edited: true, editFailed: false })
-          } catch {
+          } catch (error) {
             controller.signal.throwIfAborted()
+            if(error?.rejected)throw error
             Object.assign(data, { edited: false, editFailed: true })
           }
         }
@@ -910,7 +1041,7 @@ export async function researchModelMiddleware(req, res, next) {
       } catch (error) {
         // Rebuild a malformed narrative once from the same trusted materials.
         // Never echo a previous model draft or retry upstream and transport errors.
-        if (!response.ok || !plan.repair || (!(error instanceof SyntaxError) && error.status !== 502)) throw error
+        if (error?.rejected || !response.ok || !plan.repair || (!(error instanceof SyntaxError) && error.status !== 502)) throw error
         const issue = error instanceof SyntaxError ? '上次 JSON 不完整，请只返回完整的 JSON 对象。' : error.message
         if (correction) throw failure(502, '自动修订一次后仍未通过校验。' + issue)
         if (plan.callLimit && modelCalls >= plan.callLimit) throw failure(502, issue)

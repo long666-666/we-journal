@@ -16,7 +16,9 @@ export type StudyGraphic={
   key:string;points?:[number,number][];note?:string;measures?:ResearchMetric[]
 }
 export type StudyMoment={chapter:number; turns:{sender:'self'|'other';seconds:number}[];guess?:boolean;crossedMidnight?:boolean}
-export type StudyLayout={figures:StudyGraphic[];tables:ResearchTable[];moments:StudyMoment[]}
+export type FindingRow={subject:string;finding:string;dates:string[];sourceIds?:string[]}
+export type FindingTable={chapter:number;rows:FindingRow[]}
+export type StudyLayout={figures:StudyGraphic[];tables:ResearchTable[];moments:StudyMoment[];findings?:FindingTable[]}
 export type ResearchSkill = {
   id: string
   version: number
@@ -41,14 +43,19 @@ export type ResearchSkill = {
   narrative?:string
   builtin?: boolean
 }
-export type ResearchMetric = { label: string; value: string; detail?: string }
+export type ResearchMetric = {
+  label: string; value: string; detail?: string
+  phrase?:{text:string;sender:'self'|'other';scope:'all'|'supported'}
+}
 export type ResearchChart = { type: ChartType; title: string; caption: string; labels: string[]; series: { name: string; values: number[] }[]; unit?: string }
 export type ResearchTable = { title: string; headers: string[]; rows: string[][] }
 export type ResearchEvidence = { id: string; sender: 'self' | 'other'; at: string; text: string; label: string }
 export type ResearchSection = { heading: string; paragraphs: string[]; chapterIndex?:number; figureKeys?:string[] }
 export type ResearchPoint={id:string;at:string;sender:'self'|'other';text:string}
-export type ResearchChapter={title:string;angle:string;ids:string[];compare?:[string,string];interval?:string;points:ResearchPoint[]}
-export type Investigation={chapters:ResearchChapter[];trace:string[];calls:number;tokens:number;fallback?:string;insufficient?:boolean}
+export type ResearchLead = ResearchDimension & {question:string;terms:string[]}
+export type ResearchFact = {subject:string;finding:string;sourceIds:string[]}
+export type ResearchChapter={title:string;angle:string;ids:string[];compare?:[string,string];interval?:string;points:ResearchPoint[];question?:string;facts?:ResearchFact[]}
+export type Investigation={chapters:ResearchChapter[];trace:string[];calls:number;tokens:number;fallback?:string;insufficient?:boolean;questions?:string[];phraseMetrics?:ResearchMetric[]}
 export type ResearchReference = { title: string; url?: string; note?: string; source?: 'catalog'|'crossref'|'archive' }
 export type SemanticEvent = { id: string; label: string; stance: 'support' | 'counter' | 'unclear'; reason: string }
 export type Extraction = SemanticEvent & { sourceIds: string[]; subject: string; outsideTopic?:boolean }

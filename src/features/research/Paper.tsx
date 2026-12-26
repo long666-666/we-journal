@@ -3,9 +3,10 @@ import { BookOpenText, Download, FileCode2, Printer, ChevronRight, X } from 'luc
 import type { ResearchChapter, ResearchChart, ResearchEvent, ResearchReference, ResearchReport } from '../../domain/research/types'
 import { returningSubjects } from '../../domain/research/events'
 import { researchFamily } from '../../domain/research/skills'
+import { draftReason } from '../../domain/research/reportState'
 import { printPaper, savePaperHTML, savePaperPNG } from './exportPaper'
 import { FigurePicker, isAnalysisKey, publicLayout, useEdition } from './StudyEdition'
-import { arrangeFigures, FigureRow, MomentStrip, StudyTable } from './StudyFigures'
+import { arrangeFigures, FigureRow, FindingTable, MomentStrip, PhraseTable, StudyTable } from './StudyFigures'
 import './paper.css'
 import './study-layout.css'
 import PaperTheme, { readPaperTheme, type PaperThemeId } from './PaperTheme'
@@ -206,6 +207,7 @@ function referenceURL(url?: string) {
 // The sharing model is deliberately constructed from public fields. Do not
 // spread the report, Skill, or source objects into an exportable edition.
 export function sharingReport(report: ResearchReport, includeQuotes = false): ResearchReport {
+  if (draftReason(report)) throw Error('这份统计底稿尚未完成正文，无法生成分享版。')
   const chapters = report.investigation?.chapters ?? []
   const points = chapters.flatMap(c => c.points)
   const turns = (report.materials ?? []).flatMap(m => m.turns)
@@ -214,7 +216,8 @@ export function sharingReport(report: ResearchReport, includeQuotes = false): Re
   const stamps = new Set([...report.evidence, ...points, ...turns, ...(report.events ?? [])].map(t => t.at?.slice(11,19)).filter(Boolean))
   const ids = new Set([report.contactId, report.id, report.skill.id,
     ...report.evidence.map(e => e.id), ...points.map(p => p.id),
-    ...chapters.flatMap(c => [...c.ids,...(c.compare ?? [])]),
+    ...chapters.flatMap(c => [...c.ids,...(c.compare ?? []),...(c.facts??[]).flatMap(f=>f.sourceIds)]),
+    ...(report.layout?.findings??[]).flatMap(t=>t.rows.flatMap(r=>r.sourceIds??[])),
     ...(report.materials ?? []).map(m => m.id),
     ...(report.events ?? []).flatMap(e => [e.id, e.sceneId ?? '', ...e.sourceIds])].filter(Boolean))
   const unusualIds = [...ids].filter(id => !/^[\w-]+$/.test(id)).sort((a,b) => b.length-a.length)
@@ -408,6 +411,11 @@ function ResearchTrail({report}:{report:ResearchReport}) {
     <summary>研究过程 <span>{study.chapters.length} 个主题 · {fmt.format(count)} 条章节原话 · {fmt.format(study.calls)} 次模型请求</span></summary>
     <div>
       {study.fallback && <p>{study.fallback}</p>}
+      {!!study.questions?.length&&<>
+        <b>本次调查的问题</b>
+        <ol>{study.questions.map((q,i)=><li key={i}>{q}</li>)}</ol>
+        <b>取材与写作记录</b>
+      </>}
       {!!study.trace.length && <ol>{study.trace.map((item,i)=><li key={i}>{item}</li>)}</ol>}
       <small>估算输入约 {fmt.format(study.tokens)} tokens，实际用量以模型服务账单为准。</small>
     </div>
@@ -477,13 +485,14 @@ function ChapterSources({chapter,report,onOpenChat}:Props&{chapter:ResearchChapt
 }
 
 export function makeBlocks(report: ResearchReport, onOpenChat?: Props['onOpenChat'], openEvents?: (filter:EventFilter)=>void) {
+  const draft=draftReason(report)
   const blocks: Block[] = []
   const add = (content: ReactNode) => blocks.push({ content })
   const papers = report.references.filter(r=>!isArchive(r))
   const archives = report.references.filter(isArchive)
   const prose = (text:string) => annotated(text, papers)
   const small = isCase(report)
-  const study=report.layout&&!small?arrangeFigures(report):undefined
+  const study=report.layout&&(!small||report.layout.findings?.length)?arrangeFigures(report):undefined
   const chapters = onOpenChat ? report.investigation?.chapters ?? [] : []
   const presented = new Set<number>()
   function attachChapter(index?:number) {
@@ -491,9 +500,9 @@ export function makeBlocks(report: ResearchReport, onOpenChat?: Props['onOpenCha
     presented.add(index)
     chapterBlocks(chapters[index],report,onOpenChat).forEach(add)
   }
-  const mode = report.mode === 'paper' ? '论文研究' : report.mode === 'deep' ? '深度分析'
+  const mode = draft ? '统计底稿' : report.mode === 'paper' ? '论文研究' : report.mode === 'deep' ? '深度分析'
     : report.reviewed ? 'AI 语境复核' : '本机统计'
-  const abstract = chunks(report.abstract, 280)
+  const abstract = draft ? [] : chunks(report.abstract, 280)
   add(<header className="rp-title">
     {small && <div className="rp-case-title">个案观察</div>}
     <h2 className="rp-headline">{report.title}</h2>
@@ -501,13 +510,18 @@ export function makeBlocks(report: ResearchReport, onOpenChat?: Props['onOpenCha
       {report.start.replaceAll('-', '.')} — {report.end.replaceAll('-', '.')}<span>·</span>
       {!report.coverage && <>{fmt.format(report.messageCount)} 条消息<span>·</span></>}
       {mode}{report.ai ? ' · AI 撰写' : ''}{report.demo ? ' · 虚构样本' : ''}</p>
-    <div className="rp-abstract"><b>摘要</b>{prose(abstract[0] ?? '')}</div>
+    <div className="rp-abstract">{draft
+      ? <><b>{draft==='insufficient'?'证据不足':'正文未完成'}</b>以下材料仅供核对，尚未形成研究结论。</>
+      : <><b>摘要</b>{prose(abstract[0] ?? '')}</>}</div>
     {study&&report.coverage?<p className="rp-sample">
       {fmt.format(report.coverage.total)} 条非系统消息　·　{fmt.format(report.coverage.readable)} 条可读文字
       {report.reviewed&&report.coverage.reviewed<report.coverage.readable&&<>　·　已读 {fmt.format(report.coverage.reviewed)} 条</>}
+      {report.ai&&report.reviewed&&!report.metrics.length&&<>　·　归并后 {fmt.format(report.coverage.merged)} 条主题线索</>}
     </p>:<Coverage report={report}/>}
   </header>)
   for (const part of abstract.slice(1)) add(<p className="rp-prose">{prose(part)}</p>)
+  const phrases=report.investigation?.phraseMetrics
+  if(!draft&&onOpenChat&&phrases?.some(m=>m.phrase))add(<PhraseTable metrics={phrases}/>)
   const metrics=small ? [] : report.metrics
   // Keep a fifth metric off a row of its own. Each row is a separate unit for
   // pagination and can be reflowed as a pair of columns on small screens.
@@ -523,6 +537,23 @@ export function makeBlocks(report: ResearchReport, onOpenChat?: Props['onOpenCha
   function illustrate(i:number) {
     const slot=study?.[i]
     if(!slot)return
+    if(!draft&&slot.findings.length){
+      const number=tableNo++
+      const title=report.sections[i].heading
+      for(let offset=0;offset<slot.findings.length;){
+        // Split only between facts. A continuation keeps its headers, title
+        // and table number, even when it lands on the next printed page.
+        const rows=slot.findings.slice(offset,offset+5)
+        let weight=0
+        const split=rows.findIndex(row=>{
+          weight+=Math.max(row.dates.length,Math.ceil(row.subject.length/9),Math.ceil(row.finding.length/25))
+          return weight>15
+        })
+        if(split>=0)rows.length=Math.max(1,split)
+        add(<FindingTable title={title} rows={rows} number={number} continued={offset>0} onOpenChat={onOpenChat}/>)
+        offset+=rows.length
+      }
+    }
     for(const m of slot.moments)add(<MomentStrip moment={m}/>)
     for(const group of slot.rows){
       add(<FigureRow group={group} number={figureNo}/>)
@@ -540,7 +571,8 @@ export function makeBlocks(report: ResearchReport, onOpenChat?: Props['onOpenCha
       <Plot key={i} chart={chart} number={nextChart+i+1}/>)}</div>)
     nextChart+=group.length
   }
-  for (const [sectionIndex,s] of report.sections.entries()) {
+  const sections=draft?[]:report.sections
+  for (const [sectionIndex,s] of sections.entries()) {
     const chapter=study&&s.chapterIndex!==undefined&&!presented.has(s.chapterIndex)?chapters[s.chapterIndex]:undefined
     const paragraphs = s.paragraphs.flatMap(p => chunks(p))
     const groups: string[][] = []
@@ -562,7 +594,7 @@ export function makeBlocks(report: ResearchReport, onOpenChat?: Props['onOpenCha
     attachChapter(s.chapterIndex)
     if(!study)figurePair()
   }
-  if(!report.sections.length)illustrate(0)
+  if(!sections.length)illustrate(0)
   while (nextChart<charts.length) figurePair()
   // A manual edit or an older writer may have left a section unlinked.
   // Keep the source trail, but avoid guessing which paragraph it belongs to.
@@ -606,7 +638,7 @@ export function makeBlocks(report: ResearchReport, onOpenChat?: Props['onOpenCha
     </table>)
     i+=rows.length
   }
-  if(!small && topic && report.skill.intent!=='behavior' && onOpenChat && report.events) {
+  if(!small && topic && table.rows.length && report.skill.intent!=='behavior' && onOpenChat && report.events) {
     const repeated=returningSubjects(report.events)
     const showDate=(event:ResearchEvent)=><button type="button" className="rp-evidence-link" title={event.label+' · '+event.reason}
       onClick={()=>onOpenChat(event.id)}>{event.at.slice(2,10).replaceAll('-','.')}</button>
@@ -638,7 +670,7 @@ export function makeBlocks(report: ResearchReport, onOpenChat?: Props['onOpenCha
       })}</div>
     </section>)
   }
-  const closing=chunks(report.conclusion)
+  const closing=draft?[]:chunks(report.conclusion)
   const personal=study&&/[你我]/.test(report.conclusion)&&report.skill.style!=='academic'
   for (const [n, p] of closing.entries()){
     const line=personal&&n===closing.length-1?p.match(/(?<=[。！？])([^。！？]{6,46}[。！？])$/u)?.[0]:undefined
@@ -735,14 +767,16 @@ function Issue({ report, sharing, paperRef, onOpenChat, onPages, openEvents, the
           <span>我与{report.contactName}　/　{report.start.slice(0, 4)}{report.end.slice(0, 4) === report.start.slice(0, 4) ? '' : ' — ' + report.end.slice(0, 4)}</span>
         </header>
         <div className="rp-content">{indices.map(block)}</div>
-        <footer><span>wejourney　·　私人聊天观察</span><i>{pad(i + 1)}</i><span>{sharing ? '分享版' : '个人版'}　/　共 {layout.length} 页</span></footer>
+        <footer><span>wejourney　·　私人聊天观察</span><i>{pad(i + 1)}</i><span>{draftReason(report)?'统计底稿':sharing ? '分享版' : '个人版'}　/　共 {layout.length} 页</span></footer>
       </article>)}
     </div>
   </>
 }
 
 export default function Paper({ report, onOpenChat }: Props) {
-  const [sharing, setSharing] = useState(false)
+  const draft=draftReason(report)
+  const [previewing, setSharing] = useState(false)
+  const sharing=previewing&&!draft
   const [withQuotes, setWithQuotes] = useState(false)
   const [showIndex,setShowIndex] = useState<EventFilter>()
   const [index, choosePage] = useState(0)
@@ -755,6 +789,7 @@ export default function Paper({ report, onOpenChat }: Props) {
   const edition = useMemo(() => sharing ? sharingReport(adjusted, withQuotes) : adjusted, [adjusted, sharing, withQuotes])
   const selected = Math.min(index, Math.max(0, count - 1))
   function preview(value: boolean) {
+    if (value && draft) return
     setSharing(value)
     setShowIndex(undefined)
     setWithQuotes(false)
@@ -762,7 +797,7 @@ export default function Paper({ report, onOpenChat }: Props) {
     choosePage(0)
   }
   async function save(format: 'html' | 'png' | 'pdf') {
-    if (!pages.current || busy) return
+    if (!sharing || draft || !pages.current || busy) return
     setBusy(true)
     setNotice('')
     try {
@@ -775,17 +810,17 @@ export default function Paper({ report, onOpenChat }: Props) {
   }
   return <div className="rp-reader">
     <div className="rp-controls">
-      <div className="rp-switch" role="group" aria-label="阅读版本">
+      {!draft && <div className="rp-switch" role="group" aria-label="阅读版本">
         <button type="button" disabled={busy} aria-pressed={!sharing} onClick={() => preview(false)}>个人版</button>
         <button type="button" disabled={busy} aria-pressed={sharing} onClick={() => preview(true)}>分享预览</button>
-      </div>
+      </div>}
       <PaperTheme value={theme} onChange={setTheme} disabled={busy}/>
       {layout&&<FigurePicker layout={layout} keys={keys} change={next=>{change(next);choosePage(0)}} disabled={busy}/>}
       {!sharing && !!report.events?.length && <button type="button" className="button rp-open-index" onClick={()=>setShowIndex({})}>
         <BookOpenText size={16}/>事件与原话 <small>{fmt.format(report.events.length)}</small></button>}
       {!sharing && !report.events?.length && !!report.evidence.length && <span>点引文可回到原始聊天</span>}
       {!sharing && report.repaired && <span>已修正写作格式</span>}
-      {!sharing && <button type="button" className="button rp-export" onClick={() => preview(true)}><Download size={16}/>导出报告</button>}
+      {!sharing && !draft && <button type="button" className="button rp-export" onClick={() => preview(true)}><Download size={16}/>导出报告</button>}
       {sharing && <>
         <button type="button" className="button" disabled={busy || !count} onClick={() => void save('html')}><FileCode2 size={16}/>离线 HTML</button>
         <button type="button" className="button" disabled={busy || !count} onClick={() => void save('pdf')}><Printer size={16}/>打印 / PDF</button>

@@ -248,7 +248,7 @@ export default function WorkflowLogs({ demo }: { demo: boolean }) {
       {research.map((item,i) => <details key={item.id} className="workflow-logs__run" open={i===0}>
         <summary><span className="workflow-logs__run-title"><strong>{item.name}{item.demo?' · 演示':''}</strong>
           <time dateTime={item.time}>{dateTime.format(Date.parse(item.time))}</time></span>
-          <span className="workflow-logs__state" data-state={item.status}>{item.status==='cancelled'?'已停止':statuses[item.status]}</span>
+          <span className="workflow-logs__state" data-state={item.status}>{item.status==='cancelled'?'已停止':item.status==='partial'?'仅有底稿':statuses[item.status]}</span>
         </summary>
         <Forecast value={item.estimate} elapsedMs={item.elapsedMs} running={item.status==='running'} startedAt={Date.parse(item.time)}/>
         <ol className="workflow-logs__steps">{item.history.map((line,j)=><li key={j}>{line}</li>)}
@@ -264,7 +264,7 @@ export default function WorkflowLogs({ demo }: { demo: boolean }) {
             <p>{item.detail}</p>
           </li>
           {item.status==='running'&&<li><button className="button" onClick={cancelRun}>停止分析</button></li>}
-          {item.report&&<li><a className="button" href={'#research/report/'+item.report}>阅读研究报告</a></li>}
+          {item.report&&<li><a className="button" href={'#research/report/'+item.report}>{item.status==='partial'?'查看底稿与未完成原因':item.status==='done'?'阅读研究报告':'查看原记录'}</a></li>}
         </ol>
       </details>)}
     </div>}

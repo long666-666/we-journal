@@ -166,6 +166,133 @@ def _resolve_wechat_root(raw: str | Path) -> Path | None:
     return path
 
 
+def _windows_documents_directory() -> Path | None:
+    """读取 Windows 的“文档”已知文件夹；它可能被重定向到 D 盘或 OneDrive。"""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+
+        buffer = ctypes.create_unicode_buffer(260)
+        # CSIDL_PERSONAL (5): 不受 %USERPROFILE%\\Documents 字面路径影响的真实文档目录。
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer) == 0 and buffer.value:
+            return Path(buffer.value)
+    except Exception:
+        pass
+    return None
+
+
+def _looks_like_wechat_root(path: Path) -> bool:
+    try:
+        return path.is_dir() and any(
+            child.is_dir() and (child / "db_storage").is_dir()
+            for child in path.iterdir()
+        )
+    except OSError:
+        return False
+
+
+def _wechat_config_roots() -> list[Path]:
+    """从微信自己的 config/*.ini 读取用户可能自定义过的保存目录。"""
+    appdata = os.environ.get("APPDATA", "").strip()
+    if not appdata:
+        return []
+    config_dirs = [
+        Path(appdata) / "Tencent" / "xwechat" / "config",
+        Path(appdata) / "Tencent" / "WeChat" / "All Users" / "config",
+    ]
+    path_pattern = re.compile(r"[A-Za-z]:\\[^\x00\r\n\"<>|]+")
+    roots: list[Path] = []
+    for directory in config_dirs:
+        try:
+            files = list(directory.glob("*.ini"))
+        except OSError:
+            continue
+        for file in files:
+            try:
+                raw = file.read_bytes()[:262144]
+            except OSError:
+                continue
+            texts: list[str] = []
+            for encoding in ("utf-8-sig", "utf-16"):
+                try:
+                    texts.append(raw.decode(encoding))
+                except (UnicodeDecodeError, UnicodeError):
+                    pass
+            for text in texts:
+                for match in path_pattern.finditer(text):
+                    value = match.group(0).strip().rstrip("\\").strip()
+                    if not value or "\ufffd" in value:
+                        continue
+                    candidate = _resolve_wechat_root(value)
+                    if candidate is not None:
+                        for possible in (candidate, candidate / "xwechat_files"):
+                            if _looks_like_wechat_root(possible):
+                                roots.append(possible)
+    return roots
+
+
+def _quick_drive_roots() -> list[Path]:
+    """在固定磁盘的浅层查找 xwechat_files，覆盖 D:\\xwechat_files 这类移动后的目录。"""
+    if sys.platform != "win32":
+        return []
+    import ctypes
+
+    roots: list[Path] = []
+    ignored_top = {
+        "windows", "program files", "program files (x86)", "programdata", "users",
+        "$recycle.bin", "system volume information", "recovery", "perflogs", "config.msi",
+    }
+    try:
+        bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+    except Exception:
+        return roots
+    for index in range(26):
+        if not bitmask & (1 << index):
+            continue
+        drive = Path(f"{chr(65 + index)}:\\")
+        try:
+            if ctypes.windll.kernel32.GetDriveTypeW(str(drive)) != 3:  # DRIVE_FIXED
+                continue
+        except Exception:
+            continue
+
+        def consider(path: Path) -> None:
+            try:
+                if path.is_dir() and (path.name.lower() == "xwechat_files" or any(
+                    (child / "db_storage").is_dir() for child in path.iterdir() if child.is_dir()
+                )):
+                    roots.append(path)
+            except OSError:
+                pass
+
+        for candidate in (
+            drive / "xwechat_files",
+            drive / "Documents" / "xwechat_files",
+            drive / "Tencent" / "xwechat_files",
+            drive / "WeChat Files" / "xwechat_files",
+        ):
+            consider(candidate)
+        try:
+            children = list(drive.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            try:
+                if not child.is_dir() or child.name.lower() in ignored_top:
+                    continue
+            except OSError:
+                continue
+            for candidate in (
+                child / "xwechat_files",
+                child / "Documents" / "xwechat_files",
+                child / "Tencent" / "xwechat_files",
+                child / "WeChat Files" / "xwechat_files",
+            ):
+                consider(candidate)
+    return roots
+
+
 def candidate_data_roots() -> list[Path]:
     explicit: list[str] = []
     for name in ("WEJOURNEY_WECHAT_ROOT", "WEJOURNEY_WECHAT_DATA", "MURMUR_WECHAT_ROOT"):
@@ -177,12 +304,21 @@ def candidate_data_roots() -> list[Path]:
         if resolved is not None:
             roots.append(resolved)
     home = Path.home()
+    documents_places = [home / "Documents"]
+    known_documents = _windows_documents_directory()
+    if known_documents is not None:
+        documents_places.insert(0, known_documents)
+    for documents in documents_places:
+        roots.append(documents / "xwechat_files")
     for path in (
-        home / "Documents" / "xwechat_files",
         home / "OneDrive" / "Documents" / "xwechat_files",
         home / "OneDrive - Personal" / "Documents" / "xwechat_files",
     ):
         roots.append(path)
+    roots.extend(_wechat_config_roots())
+    # 只有以上常见位置都不可用时才做浅层盘符扫描，避免每次都遍历磁盘根目录。
+    if not any(_looks_like_wechat_root(path) for path in roots):
+        roots.extend(_quick_drive_roots())
     unique: list[Path] = []
     seen: set[str] = set()
     for root in roots:
@@ -537,6 +673,7 @@ def status() -> dict[str, Any]:
         "wechat": {"running": bool(pids), "processCount": len(pids)},
         "accounts": [public_account(account) for account in discover_accounts()],
         "murmurKeyAdopted": adopted,
+        "searchedRoots": [str(path) for path in candidate_data_roots()],
         "stateDirectory": str(state_dir()),
     }
 

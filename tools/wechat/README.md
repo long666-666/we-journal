@@ -64,6 +64,8 @@ npm run wechat:selftest
 | `WEJOURNEY_WECHAT_STATE` | 改写本项目默认的 `.wejourney/wechat` 状态目录（测试/多账号隔离） |
 | `WEJOURNEY_PYTHON` | 指定 Python 解释器 |
 
+数据目录会自动检查 Windows 的已知“文档”目录（包括被重定向到 OneDrive 或其他盘的情况）、微信 `config/*.ini` 中记录过的保存路径，以及固定磁盘根目录下常见的 `xwechat_files` 位置。如果界面仍提示“未找到微信数据库”，在文件资源管理器找到实际的 `xwechat_files`（或在微信设置里查看文件保存位置），然后**在启动 `npm run dev` 的那个终端里**设置 `WEJOURNEY_WECHAT_ROOT` 为它所在的目录、`xwechat_files` 本身或某个账号目录，再重启服务。
+
 说明：只读提取要求微信处于已登录状态，并且通常是同一用户权限；如果只显示登录页，内存里可能还没有可用的账号配置，此时会回退使用已保存的密钥。`.wejourney` 已被 `.gitignore` 忽略，但里面包含密钥和明文聊天记录，仍应留在受控的本机目录。只读提取的 4.2.1.11 偏移与候选恢复算法参考了社区逆向项目 `wechatauto-replica`（Apache-2.0）。
 
 如果旧版 Hook 安装失败，先确认杀毒软件没有隔离 `wx_key.dll`，并让 Murmur/本工具与微信使用相同的权限级别。如果校验失败，确认抓取时登录的是数据库对应的微信账号。
