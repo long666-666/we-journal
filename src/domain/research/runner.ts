@@ -76,6 +76,10 @@ async function api<T>(path:string, body:unknown, signal:AbortSignal) {
   return data as T
 }
 
+export function assistantRequest<T>(path:'assistant'|'affinity-review', body:unknown, signal:AbortSignal) {
+  return api<T>(path,body,signal)
+}
+
 export async function createSkill(goal:string, previous:ResearchSkill | undefined, signal:AbortSignal) {
   const result = await api<{skill:ResearchSkill}>('create',{goal,previous},signal)
   return checkSkill(result.skill)

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { ChevronRight, MessageCircleQuestion } from 'lucide-react'
 import { scoreReview, type ReviewEvent } from '../../domain/archiveAssistant'
 import { analyzeResearch } from '../../domain/research/analyze'
@@ -19,6 +19,9 @@ interface Props {
   sourceIds: Map<string, string>
   onOpenChat: (id: string) => void
   onAsk: (question: string, ids?: string[]) => void
+  busy: boolean
+  index: number
+  onChoose: (index:number)=>void
 }
 
 type Example = {
@@ -49,19 +52,17 @@ function resultFor(messages: Message[], events: ReviewEvent[] | undefined, sourc
     ids: [...new Set(signal.sourceIds.flatMap(id => sourceIds.get(id) ?? []))],
   })))
   return {
-    scores: scores.map(item => ({ value: points(item.score), days: item.days + ' 天有依据' })),
+    scores: scores.map(item => ({ value: points(item.score), days: item.score === null ? '依据不足' : '共观察 ' + item.days + ' 天' })),
     rows: dimensions.map((_, i) => scores.map(item => points(item.dimensions[i]))),
     evidence,
   }
 }
 
-export default function AffinityResult({ messages, events, sourceIds, onOpenChat, onAsk }: Props) {
+export default function AffinityResult({ messages, events, sourceIds, onOpenChat, onAsk, busy, index, onChoose }: Props) {
   const ai = events !== undefined
   const { scores, rows, evidence } = useMemo(() => resultFor(messages, events, sourceIds), [messages, events, sourceIds])
   const byId = useMemo(() => new Map(messages.map(message => [message.id, message])), [messages])
-  const [choice, setChoice] = useState<{ list: Example[]; index: number }>()
-  const index = choice?.list === evidence ? choice.index : 0
-  const current = evidence[index]
+  const current = evidence[index] ?? evidence[0]
   const quotes = current?.ids.flatMap(id => byId.get(id) ?? []) ?? []
 
   return <section className="affinity-result" aria-label={ai ? '言外 AI 互动分' : '本地互动指数'}>
@@ -88,7 +89,7 @@ export default function AffinityResult({ messages, events, sourceIds, onOpenChat
     </details>
     {current ? <div className="affinity-example">
       <label>原话依据
-        <select value={index} onChange={event => setChoice({ list: evidence, index: Number(event.target.value) })}>
+        <select value={evidence[index] ? index : 0} disabled={busy} onChange={event => onChoose(Number(event.target.value))}>
           {evidence.map((item, i) => <option key={i} value={i}>
             {i + 1}. {item.day}　{speaker[item.actor]}　{item.dimension}
           </option>)}
@@ -96,13 +97,13 @@ export default function AffinityResult({ messages, events, sourceIds, onOpenChat
       </label>
       {current.summary && <p>{current.summary}</p>}
       {current.signal && <small>正向强度 {current.signal.positive}　负向强度 {current.signal.negative}</small>}
-      {quotes.map(message => <button className="affinity-quote" type="button" key={message.id}
+      {quotes.map(message => <button className="affinity-quote" type="button" key={message.id} disabled={busy}
         onClick={() => onOpenChat(message.id)} title="回到这条聊天">
         <span><small>{speaker[message.sender]}　{message.at.slice(0, 16).replace('T', ' ')}</small>
           <span>{message.text}</span></span><ChevronRight size={16} aria-hidden="true" />
       </button>)}
       {quotes.length === 0 && <p>当前范围内找不到这条原话。</p>}
-      {current.signal && quotes.length > 0 && <button type="button" className="button" onClick={() => onAsk(
+      {current.signal && quotes.length > 0 && <button type="button" className="button" disabled={busy} onClick={() => onAsk(
         `好感度依据：${current.day}，${speaker[current.actor]}在「${current.dimension}」这一项的判断依据是什么？请结合当时的原话解释，并说明还有哪些可能。`,
         current.signal?.sourceIds,
       )}><MessageCircleQuestion size={16} aria-hidden="true" />追问依据</button>}

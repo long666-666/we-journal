@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, BarChart3, BookOpen, ClipboardList, ContactRound, FlaskConical, House, Network, RefreshCw, Search, Settings, Upload, X } from 'lucide-react';
+import { AudioLines, BarChart3, BookOpen, ClipboardList, ContactRound, FlaskConical, House, MessagesSquare, Network, RefreshCw, Search, Settings, Upload, X } from 'lucide-react';
 import { mergeArchive, mergeStoredArchive, parseArchive, readArchive, readMoectDirectory } from './domain/archive';
 import { demoArchive } from './domain/fixture';
 import { backgroundKey, buildCharacterProfiles, describePair, readGenderSettings, saveGenderSettings, storeProfiles, type GenderSettings } from './domain/characterContext';
@@ -18,8 +18,9 @@ import { getBooks } from './features/library/books';
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage'));
 const Research = lazy(() => import('./features/research/Research'));
 const Portraits = lazy(() => import('./features/portraits/Portraits'));
+const ArchiveAssistant = lazy(() => import('./features/assistant/ArchiveAssistant'));
 
-type View = 'home' | 'galaxy' | 'annual' | 'library' | 'journal' | 'chat' | 'contact' | 'search' | 'research' | 'portraits' | 'settings';
+type View = 'home' | 'galaxy' | 'annual' | 'library' | 'journal' | 'chat' | 'contact' | 'search' | 'research' | 'portraits' | 'settings' | 'assistant';
 type Route = { view: View; contactId?: string; messageId?: string };
 type FileHandle = { getFile(): Promise<File>; name: string };
 type FilePicker = (options: { multiple: boolean; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<FileHandle[]>;
@@ -30,6 +31,7 @@ const navigation = [
   { view: 'annual', name: '年度报告', icon: BarChart3 },
   { view: 'library', name: '回忆册', icon: BookOpen },
   { view: 'search', name: '搜索', icon: Search },
+  { view: 'assistant', name: '聊天助手', icon: MessagesSquare },
   { view: 'research', name: 'Skill 分析', icon: FlaskConical },
   { view: 'portraits', name: '人物画像', icon: ContactRound },
 ] as const;
@@ -360,6 +362,11 @@ export default function App() {
   if (route.view === 'galaxy') page = <Galaxy archive={archive} genderSummary={genderSummary} demo={!storedArchive} selectedId={selectedId} onSelect={setSelectedId} onOpenContact={(id) => navigate('contact', id)} onOpenJournal={(id) => navigate('journal', id)} />;
   if (route.view === 'annual') page = <Annual archive={archive} onOpenContact={(id) => navigate('contact', id)} />;
   if (route.view === 'search') page = <ArchiveSearch archive={archive} onOpenChat={openChat} />;
+  if (route.view === 'assistant') page = <Suspense fallback={<div className="workspace" role="status">正在打开聊天助手…</div>}>
+    {!archivePending && <ArchiveAssistant archive={archive} demo={!storedArchive}
+      selectedId={route.contactId} tab={route.messageId} onSelect={(id, tab) => navigate('assistant', id, tab)}
+      onAnalysis={rememberAnalysis} onOpenChat={openChat} onImport={() => setImportOpen(true)} />}
+  </Suspense>;
   if (route.view === 'portraits') page = <Suspense fallback={<div className="workspace" role="status">正在打开人物画像…</div>}>
     <Portraits archive={archive} demo={!storedArchive} selectedId={route.contactId}
       onSelect={id => navigate('portraits', id)} onOpenChat={openChat} onImport={() => setImportOpen(true)}
@@ -402,7 +409,7 @@ export default function App() {
     analysis={analysis} analysisBusy={profileJobs.current.has(contact.id)} eventId={route.messageId}
     onAnalysis={result => rememberAnalysis(contact.id, result)} onOpenChat={openChat}
   />;
-  if (route.view === 'chat' && contact) page = <Chat key={contact.id} contact={contact} messages={contactMessages} messageId={route.messageId} onBack={() => { const back = returnFromChat.current; navigate(back.view, back.contactId, back.messageId); }} backLabel={returnFromChat.current.view === 'journal' ? '返回回忆册' : returnFromChat.current.view === 'research' ? '返回研究报告' : returnFromChat.current.view === 'portraits' ? '返回人物画像' : '返回'} />;
+  if (route.view === 'chat' && contact) page = <Chat key={contact.id} contact={contact} messages={contactMessages} messageId={route.messageId} onBack={() => { const back = returnFromChat.current; navigate(back.view, back.contactId, back.messageId); }} backLabel={returnFromChat.current.view === 'journal' ? '返回回忆册' : returnFromChat.current.view === 'research' ? '返回研究报告' : returnFromChat.current.view === 'portraits' ? '返回人物画像' : returnFromChat.current.view === 'assistant' ? '返回聊天助手' : '返回'} />;
   if (((route.view === 'chat' || route.view === 'contact') && !contact) || (route.view === 'journal' && contact?.kind !== 'private')) {
     page = <section className="workspace"><h1>找不到这份档案</h1><a className="button" href="#home">返回首页</a></section>;
   }

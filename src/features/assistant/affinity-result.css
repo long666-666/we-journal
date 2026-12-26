@@ -1,0 +1,26 @@
+.affinity-result { min-width: 0; }
+.affinity-result table { width: 100%; table-layout: fixed; border-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.affinity-result th, .affinity-result td { padding: 12px; border-bottom: 1px solid var(--line); }
+.affinity-result thead th { background: #fbf4eb; font-size: .95rem; }
+.affinity-result th:first-child { text-align: left; width: 44%; }
+.affinity-result thead th:first-child { border-top-left-radius: 10px; }
+.affinity-result thead th:last-child { border-top-right-radius: 10px; }
+.affinity-result th { font-weight: 600; }
+.affinity-result th strong { display: block; color: var(--accent-ink); font-size: clamp(1.25rem,2vw,1.85rem); margin-top: 4px; }
+.affinity-result small { display: block; line-height: 1.5; font-size: .81rem; color: var(--muted); margin-top: 4px; font-weight: 400; }
+.affinity-method { padding: 13px 0; font-size: .9rem; }
+.affinity-method summary { cursor: pointer; color: var(--accent-ink); }
+.affinity-example { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 16px; }
+.affinity-example label { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-weight: 600; }
+.affinity-example select { max-width: 100%; font-size: .9rem; font-weight: 400; }
+.affinity-result p { margin: 10px 0; color: var(--muted); line-height: 1.75; overflow-wrap: anywhere; }
+.affinity-quote { display: flex; align-items: center; gap: 15px; justify-content: space-between; width: 100%; padding: 10px 14px; margin: 10px 0; text-align: left; border: none; border-left: 2px solid #dbb691; background: var(--bg); line-height: 1.65; overflow-wrap: anywhere; }
+.affinity-quote svg { flex-shrink: 0; }
+.affinity-quote:hover { background: var(--surface); }
+.affinity-quote span span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+@media (max-width: 550px) {
+  .affinity-result th, .affinity-result td { padding: 8px 3px; font-size: .88rem; }
+  .affinity-result th strong { font-size: 1rem; }
+  .affinity-result thead th { font-size: .85rem; }
+  .affinity-result small { font-size: .74rem; }
+}

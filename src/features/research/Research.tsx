@@ -667,7 +667,7 @@ export default function Research({archive,demo,tab,itemId,onOpenChat,onImport}:P
           <label className="rs-search"><Search size={16}/><input aria-label="搜索研究报告" value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索标题、好友或 Skill"/></label></div>
         {reportList.length?list:<div className="rs-empty"><BookOpen size={40} strokeWidth={1.4}/><h3>{query?'没找到匹配的研究':'这里会收藏你的第一篇研究'}</h3>
           {!query&&<a className="button" href={route()}>去选一个 Skill <ArrowRight size={16}/></a>}</div>}
-        <p className="rs-fineprint">报告保存在当前浏览器。清理复核缓存会让后续研究重新请求模型，已保存的报告不受影响。
+        <p className="rs-fineprint">报告保存在当前浏览器。清理复核缓存会同时移除 Skill 分析和聊天助手的复核批次，后续复核可能重新请求模型。已保存的报告不受影响。
           <button className="rs-link" disabled={log?.status==='running'} onClick={()=>void clearReviewCache().then(()=>{setError('');setNotice('已清理本机复核缓存。')},e=>setError(problem(e)))}>清理复核缓存</button></p>
       </>:<>
         <div className="rs-hero">

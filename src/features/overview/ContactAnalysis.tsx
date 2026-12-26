@@ -109,7 +109,8 @@ export function ChatRhythm({ metrics, contactName, messages, onOpenChat }: {
   </section>;
 }
 
-export function Affinity({ score, onSave }: {
+export function Affinity({ score, onSave, contactId }: {
+  contactId: string;
   score?: number;
   onSave?: (score: number | null) => void;
 }) {
@@ -117,9 +118,8 @@ export function Affinity({ score, onSave }: {
   const [draft, setDraft] = useState('');
   const value = Number(draft);
   const valid = Boolean(draft.trim()) && Number.isInteger(value) && value >= 0 && value <= 100;
-  if (!onSave && score === undefined) return null;
   return <div className="profile-affinity">
-    <div className="profile-affinity-label"><Heart size={16} aria-hidden="true" />好感度
+    <div className="profile-affinity-label"><Heart size={16} aria-hidden="true" />手记好感度
       <strong>{score === undefined ? '未记录' : `${score} / 100`}</strong>
     </div>
     {onSave && (editing ? <form className="profile-affinity-form" onSubmit={event => {
@@ -137,6 +137,8 @@ export function Affinity({ score, onSave }: {
       setDraft(score === undefined ? '' : String(score));
       setEditing(true);
     }}>{score === undefined ? '记录我的感受' : '编辑我的感受'}</button>)}
+    <a className="button" href={'#assistant/' + encodeURIComponent(contactId) + '/affinity'}>双向好感度</a>
+    <a className="button" href={'#assistant/' + encodeURIComponent(contactId)}>问聊天助手</a>
   </div>;
 }
 

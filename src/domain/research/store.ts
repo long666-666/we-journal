@@ -1,4 +1,5 @@
 import type { ResearchReport, ResearchSkill, Extraction, ResearchLead } from './types'
+import type { ReviewEvent } from '../archiveAssistant'
 
 type Collections = { reports: ResearchReport; skills: ResearchSkill; checks: Extraction[] }
 type Bucket = keyof Collections
@@ -34,6 +35,10 @@ export const get = <K extends Bucket>(name: K, id: string) => transaction<Collec
 export const put = <K extends Bucket>(name: K, id: string, data: Collections[K]) => transaction(name,'readwrite', store => store.put(data,id))
 export const remove = (name: Bucket, id: string) => transaction(name,'readwrite', store => store.delete(id))
 export const clearReviewCache = () => transaction('checks','readwrite', store => store.clear())
+
+// The same local cache and clear action cover both kinds of conversation review.
+export const loadReviewBatch = (key:string) => transaction<ReviewEvent[]|undefined>('checks','readonly',store=>store.get('affinity-v1:'+key))
+export const saveReviewBatch = (key:string,events:ReviewEvent[]) => transaction('checks','readwrite',store=>store.put(events,'affinity-v1:'+key))
 
 // Discovery has the same lifetime as the reading cache. Keys carry a distinct
 // namespace, so clearing the cache also removes the private research plan.

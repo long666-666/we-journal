@@ -183,7 +183,7 @@ export function ContactProfile({
       {onOpenJournal && <button className="button accent-button" type="button" onClick={onOpenJournal}><BookOpen size={17} />翻开回忆册</button>}
     </div>
     {contact.kind === 'private' && <>
-      <Affinity score={affinity} onSave={onAffinity} />
+      <Affinity score={affinity} onSave={onAffinity} contactId={contact.id} />
       {background}
       <ChatRhythm metrics={metrics} contactName={contact.name} messages={messages} onOpenChat={onOpenChat} />
       <ContactEvents contact={contact} messages={messages} analysisBusy={analysisBusy} events={events} analysisRange={analysisRange}
