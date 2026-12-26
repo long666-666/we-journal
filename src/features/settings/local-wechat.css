@@ -1,0 +1,126 @@
+.local-wechat-card code {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font: .86em ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+
+.local-wechat-facts {
+  margin: 0;
+}
+
+.local-wechat-facts > div {
+  display: grid;
+  grid-template-columns: minmax(92px, 140px) minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.local-wechat-facts dt {
+  font-weight: 650;
+  color: var(--text);
+}
+
+.local-wechat-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.local-wechat-facts dd strong {
+  display: block;
+  font-weight: 650;
+}
+
+.local-wechat-facts dd small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: .83rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.local-wechat-facts dd.is-missing strong {
+  color: #8a5a20;
+}
+
+.local-wechat-select {
+  display: block;
+  max-width: 620px;
+}
+
+.local-wechat-select select {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid #d8d1c6;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: .88rem;
+}
+
+.local-wechat-select select:focus-visible {
+  border-color: var(--accent);
+  outline: 3px solid var(--accent-soft);
+  outline-offset: 0;
+}
+
+.local-wechat-steps {
+  margin: 14px 0 0;
+  padding-left: 1.35rem;
+  color: var(--muted);
+  font-size: .88rem;
+  line-height: 1.75;
+}
+
+.local-wechat-steps strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.local-wechat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.local-wechat-feedback {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: .88rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.local-wechat-feedback.is-success {
+  color: #375e43;
+}
+
+.local-wechat-feedback.is-error {
+  color: #a33224;
+}
+
+.local-wechat-feedback.is-working {
+  color: var(--text);
+}
+
+.local-wechat-note {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: .82rem;
+  line-height: 1.65;
+}
+
+@media (max-width: 640px) {
+  .local-wechat-facts > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}

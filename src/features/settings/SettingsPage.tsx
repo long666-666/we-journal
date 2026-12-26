@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { FolderOpen, RefreshCw, Unplug } from 'lucide-react';
+import type { Archive } from '../../domain/types';
 import GenerationLimits from './GenerationLimits';
+import LocalWechatCard from './LocalWechatCard';
 import ResearchOptions from '../research/ResearchOptions';
 import WorkflowLogs from './WorkflowLogs';
 import './settings.css';
@@ -17,6 +19,7 @@ interface SettingsPageProps {
   onRefresh: () => void;
   onDisconnect: () => void;
   onToggleSync: () => void;
+  onLocalArchive: (archive: Archive) => Promise<number>;
   contactCount: number;
   messageCount: number;
   openGenerationLimits?: boolean;
@@ -220,7 +223,7 @@ function ModelApiCard({ kind }: { kind: keyof typeof apiCards }) {
 
 export default function SettingsPage({
   sourceNames, autoSync, canConnect, updating, onImport, onConnect, onRefresh, onDisconnect, onToggleSync, contactCount, messageCount,
-  openGenerationLimits, background, demo,
+  onLocalArchive, openGenerationLimits, background, demo,
 }: SettingsPageProps) {
   const connected = sourceNames.length > 0;
 
@@ -260,11 +263,12 @@ export default function SettingsPage({
       </dl>
       {!canConnect && <p className="preferences-muted-note">此浏览器可通过「导入聊天」读取文件。</p>}
     </section>
+    <LocalWechatCard onArchive={onLocalArchive} busy={updating} />
     <GenerationLimits openOnEntry={openGenerationLimits} />
     <section className="panel preferences-card" aria-labelledby="preferences-research">
       <header className="preferences-card-header">
         <div><h2 id="preferences-research">Skill 分析 · 研究预算</h2>
-          <p>控制每份研究的阅读、补查和写作用量。设置保存在此浏览器，下次运行时生效。</p></div>
+          <p>阅读、抽读规划、专题查证、补查和写作审稿共用一份研究预算。设置保存在此浏览器，下次运行时生效。</p></div>
       </header>
       <ResearchOptions />
     </section>

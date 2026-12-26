@@ -169,6 +169,19 @@ export default function App() {
     return added;
   }, []);
 
+  const importLocalArchive = useCallback(async (incoming: Archive) => {
+    if (archivePending) throw Error('本地档案还在读取，请稍后再试。');
+    if (busy.current) throw Error('档案正在更新，请等当前任务完成后再试。');
+    busy.current = true;
+    setUpdating(true);
+    try {
+      return await commit(incoming);
+    } finally {
+      busy.current = false;
+      setUpdating(false);
+    }
+  }, [archivePending, commit]);
+
   const importFiles = useCallback(async (files: File[], fromMoectDirectory = false) => {
     if (!files.length || archivePending) return;
     if (busy.current) {
@@ -405,6 +418,7 @@ export default function App() {
     onRefresh={() => void refresh()}
     onDisconnect={disconnectFiles}
     onToggleSync={toggleSync}
+    onLocalArchive={importLocalArchive}
     contactCount={storedArchive?.contacts.length ?? 0}
     messageCount={storedArchive?.messages.length ?? 0}
   /></Suspense>;
@@ -451,6 +465,7 @@ export default function App() {
         {picker && <button type="button" className="button" disabled={updating} onClick={() => void connectFiles()}>连接本地文件</button>}
       </div>
       <p className="format-hint">选择包含 <code>index.html</code> 和聊天分片的完整 Moect 导出文件夹。</p>
+      <p className="format-hint">Windows 微信 4.x 也可以到「设置 → 本机微信」直接抓取密钥并读取聊天记录，无需手动导出文件。</p>
       {importOpen && (updating || notice) && <p className="dialog-notice" role="status">{updating ? '正在读取聊天档案…' : notice}</p>}
       <input type="file" multiple accept=".txt,.json,.jsonl,.ndjson" hidden ref={importInput} onChange={event => {
         void importFiles(Array.from(event.currentTarget.files ?? []));

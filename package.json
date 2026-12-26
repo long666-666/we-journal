@@ -6,10 +6,13 @@
   "scripts": {
     "dev": "vite --configLoader native --host 127.0.0.1 --port 4173 --strictPort",
     "build": "tsc --noEmit && vite build --configLoader native",
-    "preview": "vite preview --configLoader native --host 127.0.0.1 --port 4173 --strictPort",
+    "preview": "npm run build && vite preview --configLoader native --host 127.0.0.1 --port 4173 --strictPort",
     "wechat:export": "node tools/wechat/run.mjs export",
     "wechat:probe": "node tools/wechat/run.mjs probe",
-    "wechat:selftest": "node tools/wechat/run.mjs selftest"
+    "wechat:selftest": "node tools/wechat/run.mjs selftest",
+    "wechat:status": "node tools/wechat/run.mjs status",
+    "wechat:capture": "node tools/wechat/run.mjs capture",
+    "wechat:sync": "node tools/wechat/run.mjs sync"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

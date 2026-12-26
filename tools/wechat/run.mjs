@@ -4,9 +4,12 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const [action, ...args] = process.argv.slice(2)
-const scripts = { export: 'export.py', probe: 'export.py', selftest: 'selftest.py' }
+const scripts = {
+  export: 'export.py', probe: 'export.py', selftest: 'selftest.py',
+  status: 'local_wechat.py', capture: 'local_wechat.py', sync: 'local_wechat.py',
+}
 if (!Object.hasOwn(scripts, action)) {
-  console.error('请选择 wechat:export、wechat:probe 或 wechat:selftest。')
+  console.error('请选择 wechat:export、wechat:probe、wechat:selftest、wechat:status、wechat:capture 或 wechat:sync。')
   process.exit(2)
 }
 
@@ -39,7 +42,9 @@ if (!python) {
 }
 
 const script = fileURLToPath(new URL(scripts[action], import.meta.url))
-const result = spawnSync(python, ['-B', script, ...(action === 'probe' ? ['--probe'] : []), ...args], {
+const localCommand = ['status', 'capture', 'sync'].includes(action)
+const forwarding = localCommand ? [action] : action === 'probe' ? ['--probe'] : []
+const result = spawnSync(python, ['-B', script, ...forwarding, ...args], {
   stdio: 'inherit',
   env: { ...process.env, PYTHONIOENCODING: process.env.PYTHONIOENCODING || 'utf-8' },
 })

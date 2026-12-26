@@ -10,6 +10,7 @@ import { generationSettingsMiddleware } from './server/generationSettings.mjs';
 import { researchModelMiddleware } from './server/researchModel.mjs';
 import { researchLiteratureMiddleware } from './server/researchLiterature.mjs';
 import { portraitModelMiddleware } from './server/portraitModel.mjs';
+import { wechatSourceMiddleware } from './server/wechatSource.mjs';
 
 function registerModelEndpoints(server) {
   startJournalJobs();
@@ -24,6 +25,7 @@ function registerModelEndpoints(server) {
   server.middlewares.use(journalModelMiddleware);
   server.middlewares.use(topicKeywordsMiddleware);
   server.middlewares.use(imageModelMiddleware);
+  server.middlewares.use(wechatSourceMiddleware);
   server.middlewares.use('/api', (_req, res) => {
     res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ error: '当前服务没有这个 API 接口。' }));
@@ -31,6 +33,8 @@ function registerModelEndpoints(server) {
 }
 
 export default defineConfig({
+  // Revalidate the entry page after a rebuild, even on the same local port.
+  preview: { headers: { 'Cache-Control': 'no-cache' } },
   server: {
     fs: {
       deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.wejourney/**'],
