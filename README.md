@@ -22,6 +22,8 @@ WeJourney 在本机运行。不配置 API 也能浏览星图、搜索原话、�
 
 [人际星河](#人际星河) · [AI 回忆册](#ai-回忆册) · [年度报告](#年度报告) · [Skill 分析](#skill-分析) · [人物画像](#人物画像) · [聊天助手](#聊天助手)
 
+*文中截图可点击查看高清原图。*
+
 ### 人际星河
 
 **有些人一直很亮，有些人曾经很亮。**
@@ -30,7 +32,7 @@ WeJourney 在本机运行。不配置 API 也能浏览星图、搜索原话、�
 
 点开神代的星体，镜头拉近，几段回忆出现在周围。右侧记着我们聊过的 13,566 条消息，还有最长连续聊天的 99 天。
 
-![神代的星体、四颗带标题的记忆卫星、聊天统计、共同话题和漫画画像](./docs/screenshots/atlas-focus.jpg)
+[![神代的星体、四颗带标题的记忆卫星、聊天统计、共同话题和漫画画像](./docs/screenshots/atlas-focus.jpg)](./docs/screenshots/atlas-focus.jpg)
 
 点左下方那颗「生日吃自助烤肉」，就能翻到下面这本书的第六页。
 
@@ -44,7 +46,7 @@ WeJourney 在本机运行。不配置 API 也能浏览星图、搜索原话、�
 
 直到两天后，聊天里才补上了这顿饭的名字。把几段消息放回一起，就有了右边这页日记。
 
-![回忆册第五、六页，左页是《一千米的第一圈》，右页是《生日吃自助烤肉》](./docs/screenshots/journal-spread.jpg)
+[![回忆册第五、六页，左页是《一千米的第一圈》，右页是《生日吃自助烤肉》](./docs/screenshots/journal-spread.jpg)](./docs/screenshots/journal-spread.jpg)
 
 点标题可以展开这篇日记引用的四段聊天。再点其中一句，就能回到当天的对话，看看它前后发生了什么。再往后翻，还有一局只剩一滴血的翻盘。
 
@@ -60,7 +62,7 @@ WeJourney 在本机运行。不配置 API 也能浏览星图、搜索原话、�
 <details>
 <summary>看看一页手帐是怎么编辑的</summary>
 
-![选中生日篇插画，显示缩放手柄、纸张样式、章节标题和正文编辑区](./docs/screenshots/journal-editor.jpg)
+[![选中生日篇插画，显示缩放手柄、纸张样式、章节标题和正文编辑区](./docs/screenshots/journal-editor.jpg)](./docs/screenshots/journal-editor.jpg)
 
 文字、纸张、插画和手记可以分别修改。单页改图可以先预览，确认后再替换，旧图会留在历史版本里。
 
@@ -88,7 +90,7 @@ WeJourney 在本机运行。不配置 API 也能浏览星图、搜索原话、�
 
 还有一篇《关于「来不来」的语用学研究》。一年里，我向 9 位好友发出过 155 次这样的邀请。前后文能看出用途的有 35 次，其中 21 次约饭，10 次开黑，4 次是其他活动。剩下的 120 次，报告保留为「未能判断」。
 
-![「来不来」邀约用途桑基图、答复分布和一段约打王者的对话](./docs/screenshots/annual-invitations.jpg)
+[![「来不来」邀约用途桑基图、答复分布和一段约打王者的对话](./docs/screenshots/annual-invitations.jpg)](./docs/screenshots/annual-invitations.jpg)
 
 年报按所选年份汇总私聊和群聊，星图展示的是跨月的好友往来，两处统计范围不同。还可以翻到「从『下次』到『那天』」追踪约定，点回原话核对进展。报告支持导出 TXT，或通过打印保存为 PDF。
 
@@ -98,7 +100,7 @@ WeJourney 在本机运行。不配置 API 也能浏览星图、搜索原话、�
 
 选一个现成课题，或用一句话告诉 AI 想查什么。生成的 Skill 会写清楚要找哪些聊天、怎样计数、哪些话能当作证据。你可以改规则、换日期、换好友，再做一次相同的研究。
 
-![Skill 广场，可以创建自己的课题，也能选择晚安之后、双向好感度和请客兑现研究](./docs/screenshots/skill-gallery.jpg)
+[![Skill 广场，可以创建自己的课题，也能选择晚安之后、双向好感度和请客兑现研究](./docs/screenshots/skill-gallery.jpg)](./docs/screenshots/skill-gallery.jpg)
 
 这次选的课题是《王者荣耀调研报告：我们各自怎么打，聊完又改了什么》。报告找到了两件很具体的事。反野把把倒，隔天还是选了老虎。玩大司命快收人时，偏偏接不上普攻。
 
@@ -115,11 +117,11 @@ WeJourney 在本机运行。不配置 API 也能浏览星图、搜索原话、�
 
 **同一顿烤肉，在人物档案里还能找到下文。**
 
-![神代的漫画形象与人物档案，展示消息数、记忆数和时间跨度](./docs/screenshots/portrait-profile.jpg)
+[![神代的漫画形象与人物档案，展示消息数、记忆数和时间跨度](./docs/screenshots/portrait-profile.jpg)](./docs/screenshots/portrait-profile.jpg)
 
 在「共同记忆」里搜「烤肉」，能找到 10 月 18 日到 20 日的 5 条原话。日记停在「撑得走不动了」，这里还记着第二天早上又饿了。
 
-![共同记忆中的生日烤肉卡片，附五条原话、编辑锁定和日记生图选项](./docs/screenshots/portrait-memory.jpg)
+[![共同记忆中的生日烤肉卡片，附五条原话、编辑锁定和日记生图选项](./docs/screenshots/portrait-memory.jpg)](./docs/screenshots/portrait-memory.jpg)
 
 可以补记、修正或锁定一条记忆，也可以分别决定它是否用于写日记和画插图。关系网与人物档案共用漫画形象，设为角色参考后，新插画也能参考这张图。
 
@@ -131,7 +133,7 @@ WeJourney 在本机运行。不配置 API 也能浏览星图、搜索原话、�
 
 选中 10 月 6 日到 11 月 4 日这 30 天，本机统计出我先开口 38 次，神代先开口 16 次。展开依据，能看到其中一个早晨的开场白是「谁发明的早八」。
 
-![聊天助手展示真实的三十天选区、开聊次数、统计规则和最近六条开场原话](./docs/screenshots/assistant-local.jpg)
+[![聊天助手展示真实的三十天选区、开聊次数、统计规则和最近六条开场原话](./docs/screenshots/assistant-local.jpg)](./docs/screenshots/assistant-local.jpg)
 
 助手把选区里的第一条可读消息，以及相隔超过 4 小时后的第一条算作开场。还可以追问一件事的来龙去脉、把整理过的事件用于回忆册选材，或在「双向好感度」里查看双方的互动依据。互动指数仅供回顾，不能据此推断对方喜欢你的概率。
 
