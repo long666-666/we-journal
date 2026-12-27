@@ -10,6 +10,7 @@ import { cancelRun, createSkill, estimateResearch, readLogs, readModel, rewriteR
 import { draftExplanation, draftReason } from '../../domain/research/reportState'
 import { isSystemMessage } from '../../domain/editorialMessages'
 import { formatWorkEstimate } from '../../domain/workEstimate'
+import { publicAsset } from '../../domain/publicAsset'
 import { readBudget } from '../../domain/research/budget'
 import { canInvestigate } from '../../domain/research/investigate'
 import { supportsBackground, type WritingPermission } from '../../domain/research/portraitHints'
@@ -677,7 +678,7 @@ export default function Research({archive,demo,tab,itemId,onOpenChat,onImport}:P
             <form onSubmit={e=>{e.preventDefault();setAutoDesign(!!goal.trim());go('create')}}><input aria-label="想研究的问题" maxLength={600} value={goal} onChange={e=>setGoal(e.target.value)} placeholder="比如，我的舍友是不是奶龙？"/>
               <button type="submit"><Sparkles size={16}/>{goal.trim()?'AI 生成方案':'创建 Skill'}</button></form>
             <small className="rs-hero-note">生成方案只向文本模型提交问题，此时不读取聊天。</small>
-          </div><img src="/art/research-notebook.png" alt="" /></div>
+          </div><img src={publicAsset('/art/research-notebook.png')} alt="" /></div>
         <div className="rs-row rs-heading"><h2>选择一个研究课题</h2><a href={route('create')} className="rs-link"><Plus size={16}/>自定义方案</a></div>
         <div className="rs-gallery">{gallery.map((skill,i)=><SkillCard key={skill.id} skill={skill} index={i} run={()=>setRun({skill})} edit={()=>go('create',skill.id)} deleteSkill={()=>setDeleting({name:'skills',id:skill.id,title:skill.name})}/>)}</div>
         {!!reports.length&&<><div className="rs-row rs-heading"><h2>最近的研究</h2><a href={route('reports')} className="rs-link">查看全部 <ChevronRight size={16}/></a></div>{list}</>}

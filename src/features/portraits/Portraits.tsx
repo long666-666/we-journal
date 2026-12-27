@@ -3,6 +3,7 @@ import { ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, CircleUserRou
 import type { Archive, Contact, Message } from '../../domain/types'
 import { usePortrait, type PortraitMemory } from '../../domain/portraits'
 import { formatWorkEstimate } from '../../domain/workEstimate'
+import { publicAsset } from '../../domain/publicAsset'
 import { Avatar } from '../overview/Overview'
 import { CharacterStudio, useCharacterArt } from './CharacterStudio'
 import { AnalysisDialog, EditMemory, EvidenceDialog, PortraitDialog, formatNumber, kinds, readableError, sources, statuses, type EditorSeed } from './PortraitDialogs'
@@ -149,7 +150,7 @@ function Profile({ contact, props, messages }: { contact:Contact; props:Props; m
     .replaceAll('性别未确定','性别待确认').replace(/性别([男女])(?=[，。])/g,'$1性')
   return <div className="pt-main">
     <header className={'pt-hero'+(scene?' has-portrait':'')+(art?.value?' has-character-art':'')}>
-      <img className="pt-scene" src={scene || '/art/postcard.webp'} alt=""/>
+      <img className="pt-scene" src={scene || publicAsset('/art/postcard.webp')} alt=""/>
       <div className="pt-identity">
         <Avatar contact={contact} size={72}/><div>
           <h2>{contact.name}</h2>

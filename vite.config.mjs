@@ -40,6 +40,8 @@ function registerModelEndpoints(server) {
 }
 
 export default defineConfig({
+  // GitHub Pages project sites live under /<repository>/; local development keeps '/'.
+  base: process.env.WEJOURNEY_BASE_PATH || '/',
   define: {
     __APP_VERSION__: JSON.stringify(packageVersion),
   },

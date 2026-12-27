@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, ChevronRight, Heart, ListChecks, MessagesSquare, Send, Sparkles, Square, Trash2 } from 'lucide-react'
 import { Avatar } from '../overview/Overview'
+import { publicAsset } from '../../domain/publicAsset'
 import { analysisFingerprint, analysisMessages, demoContactEvents, findContactAnalysis, requestContactAnalysis,
   type ContactAnalysis, type ContactEvent, type DateRange } from '../../domain/contactEvents'
 import { localQuestion, localAnswer, prepareRows, scoreReview, selectContext, type ReviewEvent } from '../../domain/archiveAssistant'
@@ -252,7 +253,7 @@ function Conversation({contact,demo,scope,messages,prepared,mode,choice,onSelect
     {mode==='ask' && <>
       <div className="as-thread" ref={thread}>
         {!turns.length && <div className="as-intro">
-          <img src="/art/research-notebook.png" alt=""/>
+          <img src={publicAsset('/art/research-notebook.png')} alt=""/>
           <h2>想翻翻和{contact.name}的哪段聊天？</h2>
           <p>问一件具体的事，或从下面的问题开始。</p>
           <div className="as-suggestions">{starters.map(q=><button key={q} disabled={busy} onClick={()=>prompt(q)}>{q}</button>)}</div>

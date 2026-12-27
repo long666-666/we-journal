@@ -1,9 +1,10 @@
 import type { Archive, Contact, Message } from './types'
+import { publicAsset } from './publicAsset'
 
 // All people and messages in this fixture are fictional. Every displayed count
 // can be derived from these records, including the days in the activity calendar.
 const contacts: Contact[] = [
-  { id: 'ayuan', name: '阿远', kind: 'private', affinity: 86, avatar: '/art/ayuan.webp', portrait: '/art/portrait.webp' },
+  { id: 'ayuan', name: '阿远', kind: 'private', affinity: 86, avatar: publicAsset('/art/ayuan.webp'), portrait: publicAsset('/art/portrait.webp') },
   { id: 'xiaoman', name: '小满', kind: 'private' },
   { id: 'linzhou', name: '林舟', kind: 'private' },
   { id: 'aning', name: '阿宁', kind: 'private' },

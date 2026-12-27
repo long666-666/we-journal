@@ -1,4 +1,5 @@
 import type { GalaxyPoint } from '../../domain/galaxyModel';
+import { publicAsset } from '../../domain/publicAsset';
 
 export interface View {
   yaw: number;
@@ -143,7 +144,7 @@ let loading: Promise<void> | undefined;
 export function loadDisc() {
   if (!loading) {
     const plate = new Image();
-    plate.src = '/art/galaxy.webp';
+    plate.src = publicAsset('/art/galaxy.webp');
     loading = plate.decode().then(() => { sheet = bakeDisc(plate); }, () => { sheet = bakeDisc(); });
   }
   return loading;
