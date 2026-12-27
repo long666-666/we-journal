@@ -467,7 +467,7 @@ function RunDialog({skill:source,archive,demo,close,onImport,previous,resume,onS
           <strong>{pending?.name??contact?.name} · {number(pending?.total??stats.total)} 条</strong><small>{start} 至 {end}</small>
           {ai&&model&&stats.readable>0&&<small>全文 {number(pending?.readable??stats.readable)} 条 · {model}</small>}
         </div>}
-        {busy?<><button className="button" onClick={cancelRun}>停止分析</button><button className="button" onClick={close}>在本页后台运行</button></>:
+        {busy?<><button className="button" onClick={()=>cancelRun(log?.id)}>停止分析</button><button className="button" onClick={close}>在本页后台运行</button></>:
         <><button className="button" onClick={close}>取消</button><button className="button accent-button" disabled={blocked} onClick={()=>void run()}>{error?'重试分析':'生成研究报告'} <ArrowRight size={16}/></button></>}</div>
     </div>}
   </Dialog>
@@ -618,7 +618,7 @@ export default function Research({archive,demo,tab,itemId,onOpenChat,onImport}:P
     {tab!=='report'&&nav}
     {error&&!author&&<p role="alert">{error}</p>}
     {notice&&<p role="status" className="rs-progress">{notice}</p>}
-    {log?.demo===demo&&!run&&log.status==='running'&&<div className="rs-progress" role="status"><LoaderCircle size={16}/><span>{log.name} · {log.phase}　{log.detail}</span><a href="#settings/workflow-log">查看日志</a><button className="rs-link" onClick={cancelRun}>停止</button></div>}
+    {log?.demo===demo&&!run&&log.status==='running'&&<div className="rs-progress" role="status"><LoaderCircle size={16}/><span>{log.name} · {log.phase}　{log.detail}</span><a href="#settings/workflow-log">查看日志</a><button className="rs-link" onClick={()=>cancelRun(log.id)}>停止</button></div>}
     {log?.demo===demo&&!run&&log.status==='partial'&&log.report&&tab!=='report'&&<div className="rs-progress" role="status">
       <span>{log.name} · {log.detail}</span><a href={route('report',log.report)}>查看底稿</a><a href="#settings/workflow-log">查看日志</a></div>}
     {log?.demo===demo&&!run&&(log.status==='failed'||log.status==='cancelled')&&<div className="rs-progress"><span>{log.name} · {log.detail}</span>
@@ -657,7 +657,7 @@ export default function Research({archive,demo,tab,itemId,onOpenChat,onImport}:P
           <small>写作按已保存的研究预算执行，可能产生调用费用。结果将单独保存，原版保留。要换研究角度，请用「重新理解」。</small>
           {error&&<p role="alert">{error}</p>}
           {writing&&log?.status==='running'&&<p role="status">{log.detail}</p>}
-          <div className="rs-actions">{writing&&<button className="button" onClick={cancelRun}>停止写作</button>}
+          <div className="rs-actions">{writing&&<button className="button" onClick={()=>cancelRun(log?.id)}>停止写作</button>}
             <button className="button accent-button" disabled={writing||log?.status==='running'||rewriteContext?.loading} onClick={()=>void regenerate(active)}>{writing?'正在写作…':draft?'只重试写作':'生成新版本'}</button></div></div></Dialog>}
       </>:<div className="rs-empty"><p>当前档案中找不到这份报告。</p><a href={route('reports')}>回到我的研究</a></div>
       :tab==='create'?<Creator key={itemId||'new'} initial={gallery.find(s=>s.id===itemId)} save={saveSkill} goal={newQuestion?.goal??goal} fresh={!!newQuestion}

@@ -97,6 +97,23 @@ for (const [index, date] of ['02-17', '04-02', '06-06', '07-22', '09-11', '10-26
   ])
 }
 
+// An identical invitation in different contexts, including an ambiguous reply.
+scene('linzhou', '2026-02-28', [
+  ['20:34', 'self', '排位差一个打野。'], ['20:35', 'self', '来吗？'],
+  ['20:36', 'other', '来，等我上号。'],
+])
+scene('xiaoman', '2026-05-23', [
+  ['17:41', 'self', '食堂新开那家砂锅，今天不用排队。'], ['17:42', 'self', '来吗'],
+  ['17:43', 'other', '改天吧，今晚要赶论文。'],
+])
+scene('linzhou', '2026-08-19', [
+  ['21:28', 'self', '三排还差一个。'], ['21:29', 'self', '来吗'],
+  ['21:31', 'other', '好！'],
+])
+scene('aning', '2026-10-17', [
+  ['15:17', 'self', '来吗？'], ['15:18', 'other', '去哪儿？'],
+])
+
 const smallTalk: Record<string, [string, string][]> = {
   ayuan: [
     ['老地方？靠窗的座还有。', '行，给我放个包。'], ['要去食堂了，给你带一份？', '好，今天想吃番茄鸡蛋。'],

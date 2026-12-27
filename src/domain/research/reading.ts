@@ -92,9 +92,11 @@ function retryDelay(signal:AbortSignal) {
 
 // Only incomplete output or excessive input warrants splitting. An outage
 // must never multiply the number of requests through recursive subdivision.
-function recovery(status:number|undefined,message:string) {
+function recovery(status:number|undefined,message:string,code?:string) {
+  if(code && ['AUTH_FAILED','RATE_LIMITED','INSUFFICIENT_QUOTA','UPSTREAM_REJECTED','REQUEST_REJECTED','BUDGET_EXHAUSTED','BUDGET_INVALID','BUDGET_STORE_ERROR'].includes(code)) return 'stop'
   if(/密钥|权限|达到上限|余额|限流|请先.*配置|无法读取.*模型设置/.test(message)) return 'stop'
-  if(status===413 || (status===502 && /^(复核覆盖|本批|模型返回的研究内容|模型输出达到|模型响应超出|模型返回的 JSON)/.test(message))) return 'split'
+  if(code === 'CONTEXT_TOO_LONG' || code === 'OUTPUT_TRUNCATED' || code === 'OUTPUT_TOO_LARGE' ||
+    status===413 || (status===502 && /^(复核覆盖|本批|模型返回的研究内容|模型输出达到|模型响应超出|模型返回的 JSON)/.test(message))) return 'split'
   return [408,500,502,503,504].includes(status??0)?'retry':'stop'
 }
 
@@ -148,7 +150,7 @@ export async function readAll(plan:ReadingPlan,skill:ResearchSkill,config:unknow
           // dense passage. Halve it once, never multiply a general outage.
           const slowWindow=status===504 && /本批研究请求超时/.test(message) &&
             !depth && end-start>110 && done>cached
-          const action=slowWindow?'split':recovery(status,message)
+          const action=slowWindow?'split':recovery(status,message,(error as {code?:string})?.code)
           if(action==='retry' && !attempt) {
             await retryDelay(signal)
             continue

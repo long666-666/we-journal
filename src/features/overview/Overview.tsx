@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, ChevronRight, MessageCircle, MessagesSquare, Search, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, ChevronRight, MessagesSquare, Search, UsersRound } from 'lucide-react';
 import { formatDay } from '../../domain/archive';
 import type { ContactEvent } from '../../domain/contactEvents';
 import { contactMetrics } from '../../domain/contactMetrics';
@@ -7,6 +7,7 @@ import type { Archive, Contact, Message } from '../../domain/types';
 import { getBooks } from '../library/books';
 import { BookCover } from '../library/BookCover';
 import { Affinity, ChatRhythm, ContactEvents } from './ContactAnalysis';
+import { AnnualReport } from '../annual/AnnualReport';
 import './overview.css';
 
 const num = new Intl.NumberFormat('en-US');
@@ -262,23 +263,4 @@ export function ArchiveSearch({ archive, onOpenChat }: { archive: Archive; onOpe
   </section>;
 }
 
-export function Annual({ archive, onOpenContact }: { archive: Archive; onOpenContact: (id: string) => void }) {
-  const years = [...new Set(archive.messages.map(message => message.at.slice(0, 4)))].sort().reverse();
-  const [choice, setChoice] = useState('');
-  const year = years.includes(choice) ? choice : years[0] ?? String(new Date().getFullYear());
-  const messages = archive.messages.filter(message => message.at.startsWith(year + '-'));
-  const counts = groupByContact(messages);
-  const data = Array.from({ length: 12 }, (_, index) => {
-    const key = `${year}-${String(index + 1).padStart(2, '0')}`;
-    return { key, label: `${index + 1}月`, value: messages.filter(message => message.at.startsWith(key)).length };
-  });
-  const days = new Set(messages.map(message => formatDay(message.at))).size;
-  const ranked = archive.contacts.filter(contact => counts.has(contact.id)).sort((a, b) => (counts.get(b.id)?.count ?? 0) - (counts.get(a.id)?.count ?? 0)).slice(0, 5);
-  return <section className="workspace annual-page"><div className="overview-heading">
-    <Totals contacts={counts.size} messages={messages.length} days={days} />
-    <select aria-label="报告年份" value={year} onChange={event => setChoice(event.target.value)}>{(years.length ? years : [year]).map(value => <option key={value} value={value}>{value} 年</option>)}</select>
-  </div><div className="overview-split">
-    <div className="panel trend-panel"><h2>每月聊天数</h2><Chart data={data} /></div>
-    <div className="panel annual-people"><h2>今年常聊的人</h2>{ranked.map(contact => <button type="button" key={contact.id} onClick={() => onOpenContact(contact.id)}><Avatar contact={contact} size={32} /><span>{contact.name}</span><small>{num.format(counts.get(contact.id)?.count ?? 0)} 条</small><MessageCircle size={15} /></button>)}</div>
-  </div></section>;
-}
+export { AnnualReport as Annual };

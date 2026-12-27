@@ -811,8 +811,9 @@ def sync(account_id: str | None = None, days: int = 0, out: str | None = None) -
     assert key is not None
 
     try:
+        from avatars import attach_avatars
         from decrypt import decrypt_directory
-        from export import main as export_main
+        from export import main as export_main, write_archive
     except ImportError as exc:
         raise LocalError("PYTHON_DEPENDENCY_MISSING", f"缺少导出依赖：{exc}。请执行 python -m pip install -r tools/wechat/requirements.txt。") from exc
 
@@ -875,6 +876,13 @@ def sync(account_id: str | None = None, days: int = 0, out: str | None = None) -
         messages = archive.get("messages", [])
         if not isinstance(contacts, list) or not isinstance(messages, list):
             raise LocalError("EXPORT_FAILED", "导出的档案结构无效。")
+        avatars_attached = attach_avatars(archive, staged)
+        if avatars_attached:
+            # export.py has already written the archive; rewrite it once with the offline avatars embedded.
+            write_archive(output, contacts, messages)
+            log(f"已匹配并写入 {avatars_attached} 位联系人的微信头像。")
+        else:
+            log("提示：本次没有匹配到可用的微信头像，联系人会继续使用文字头像。")
 
         try:
             _replace_directory(staged, work)
@@ -890,6 +898,7 @@ def sync(account_id: str | None = None, days: int = 0, out: str | None = None) -
             "archiveFile": output.name,
             "contacts": len(contacts),
             "messages": len(messages),
+            "avatars": avatars_attached,
             "databases": result["total"],
             "skippedDatabases": result["errors"] + len(snapshot_failures),
             "walFrames": wal_frames,

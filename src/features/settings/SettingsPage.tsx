@@ -1,14 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { FolderOpen, RefreshCw, Unplug } from 'lucide-react';
+import { Database, FolderOpen, Info, RefreshCw, SlidersHorizontal, Unplug } from 'lucide-react';
 import type { Archive } from '../../domain/types';
+import AboutProject from './AboutProject';
 import GenerationLimits from './GenerationLimits';
 import LocalWechatCard from './LocalWechatCard';
 import ResearchOptions from '../research/ResearchOptions';
-import WorkflowLogs from './WorkflowLogs';
 import './settings.css';
 
 interface SettingsPageProps {
-  demo: boolean;
   background?: React.ReactNode;
   sourceNames: string[];
   autoSync: boolean;
@@ -54,6 +53,12 @@ const apiCards = {
 
 const emptyModel: ModelSettings = { endpoint: '', model: '', hasKey: false, configured: false };
 const countFormat = new Intl.NumberFormat('zh-CN');
+const settingsSections = [
+  { id: 'data', title: '数据与微信', hint: '档案、同步与本机微信', icon: Database },
+  { id: 'models', title: '模型与生成', hint: '接口、预算与人物背景', icon: SlidersHorizontal },
+  { id: 'about', title: '关于项目', hint: '版本、更新与 GitHub', icon: Info },
+] as const;
+type SettingsSection = typeof settingsSections[number]['id'];
 
 async function fetchSettings(url: string, init?: RequestInit): Promise<unknown> {
   const response = await fetch(url, init);
@@ -223,12 +228,26 @@ function ModelApiCard({ kind }: { kind: keyof typeof apiCards }) {
 
 export default function SettingsPage({
   sourceNames, autoSync, canConnect, updating, onImport, onConnect, onRefresh, onDisconnect, onToggleSync, contactCount, messageCount,
-  onLocalArchive, openGenerationLimits, background, demo,
+  onLocalArchive, openGenerationLimits, background,
 }: SettingsPageProps) {
   const connected = sourceNames.length > 0;
+  const [section, setSection] = useState<SettingsSection>(openGenerationLimits ? 'models' : 'data');
+
+  useEffect(() => {
+    if (openGenerationLimits) setSection('models');
+  }, [openGenerationLimits]);
 
   return <div className="workspace preferences-page">
-    <section className="panel preferences-card" aria-labelledby="preferences-data">
+    <nav className="preferences-tabs" aria-label="设置分类">
+      {settingsSections.map(({ id, title, hint, icon: Icon }) => <button key={id} type="button" className="preferences-tab"
+        aria-pressed={section === id} onClick={() => setSection(id)}>
+        <span className="preferences-tab__icon" aria-hidden="true"><Icon size={19} /></span>
+        <span className="preferences-tab__text"><strong>{title}</strong><small>{hint}</small></span>
+      </button>)}
+    </nav>
+
+    {section === 'data' && <div className="preferences-section" aria-label="数据与微信">
+      <section className="panel preferences-card" aria-labelledby="preferences-data">
       <header className="preferences-card-header">
         <div><h2 id="preferences-data">数据与目录</h2><p>管理当前浏览器中的档案和已连接的聊天导出文件。</p></div>
       </header>
@@ -262,20 +281,26 @@ export default function SettingsPage({
         </div>}
       </dl>
       {!canConnect && <p className="preferences-muted-note">此浏览器可通过「导入聊天」读取文件。</p>}
-    </section>
-    <LocalWechatCard onArchive={onLocalArchive} busy={updating} />
-    <GenerationLimits openOnEntry={openGenerationLimits} />
-    <section className="panel preferences-card" aria-labelledby="preferences-research">
-      <header className="preferences-card-header">
-        <div><h2 id="preferences-research">Skill 分析 · 研究预算</h2>
-          <p>阅读、抽读规划、专题查证、补查和写作审稿共用一份研究预算。设置保存在此浏览器，下次运行时生效。</p></div>
-      </header>
-      <ResearchOptions />
-    </section>
-    {background}
-    <ModelApiCard kind="text" />
-    <ModelApiCard kind="image" />
-    <WorkflowLogs demo={demo} />
-    <section className="panel preferences-card preferences-about" aria-labelledby="preferences-about"><h2 id="preferences-about">关于本项目</h2></section>
+      </section>
+      <LocalWechatCard onArchive={onLocalArchive} busy={updating} />
+    </div>}
+
+    {section === 'models' && <div className="preferences-section" aria-label="模型与生成">
+      <ModelApiCard kind="text" />
+      <ModelApiCard kind="image" />
+      <GenerationLimits openOnEntry={openGenerationLimits} />
+      <section className="panel preferences-card" aria-labelledby="preferences-research">
+        <header className="preferences-card-header">
+          <div><h2 id="preferences-research">Skill 分析 · 研究预算</h2>
+            <p>阅读、抽读规划、专题查证、补查和写作审稿共用一份研究预算。设置保存在此浏览器，下次运行时生效。</p></div>
+        </header>
+        <ResearchOptions />
+      </section>
+      {background}
+    </div>}
+
+    {section === 'about' && <div className="preferences-section" aria-label="关于项目">
+      <AboutProject />
+    </div>}
   </div>;
 }

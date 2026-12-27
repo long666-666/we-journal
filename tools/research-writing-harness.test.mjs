@@ -83,7 +83,7 @@ test('an inquiry can only point at this round’s transient references and canno
 const root = await mkdtemp(join(tmpdir(), 'wejourney-writing-'))
 after(()=>rm(root,{recursive:true,force:true}))
 for(const folder of ['server','.wejourney'])await mkdir(join(root,folder))
-for(const file of ['modelConnection.mjs','researchModel.mjs'])await copyFile(new URL('../server/'+file,import.meta.url),join(root,'server',file))
+for(const file of ['modelConnection.mjs','researchBudget.mjs','researchModel.mjs'])await copyFile(new URL('../server/'+file,import.meta.url),join(root,'server',file))
 await writeFile(join(root,'.wejourney/model-settings.json'),JSON.stringify({model:'test',endpoint:'https://mock.invalid/write'}))
 const {researchModelMiddleware} = await import(pathToFileURL(join(root,'server/researchModel.mjs')).href)
 async function write(patch) {

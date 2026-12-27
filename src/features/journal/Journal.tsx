@@ -499,7 +499,9 @@ function JournalReader({ contact, characterContext, onBackground, shelfBook, mes
   const pages = useMemo(() => paginateDraft(draft, demo, bounds), [draft, demo, bounds, fontRevision])
   const [index, setIndex] = useState(() => {
     if (eventId) {
-      const section = draft.sections.find(item => item.eventIds?.includes(eventId))
+      // Deep links from the galaxy carry a real journal section id. Older links
+      // still carry an event id, so keep that lookup as a fallback.
+      const section = draft.sections.find(item => item.id === eventId || item.eventIds?.includes(eventId))
       const page = pages.findIndex(item => item.sections.some(part => part.sectionId === section?.id))
       if (page >= 0) return page + 1
     }

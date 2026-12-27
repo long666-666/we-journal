@@ -1,4 +1,10 @@
 .rs-options { display:grid; gap:15px; min-width:0; margin-top:14px; }
+.rs-options .rs-options-presets { display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; padding:10px 12px; border:1px solid var(--line); border-radius:11px; background:var(--bg); }
+.rs-options .rs-options-presets > span { align-self:center; margin-right:2px; color:var(--muted); font-size:.8rem; font-weight:550; letter-spacing:.05em; }
+.rs-options .rs-preset { display:grid; gap:1px; min-width:0; padding:6px 10px; border:1px solid #ddd6ca; border-radius:8px; background:var(--panel); color:var(--text); text-align:left; cursor:pointer; }
+.rs-options .rs-preset:hover { border-color:#d4b49c; background:var(--accent-soft); }
+.rs-options .rs-preset strong { font-size:.85rem; font-weight:650; }
+.rs-options .rs-preset small { color:var(--muted); font-size:.71rem; line-height:1.4; white-space:normal; }
 .rs-options-grid,.rs-options-switches { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr)); gap:14px; }
 .rs-options-switches { grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr)); padding-top:14px; border-top:1px solid var(--line); }
 .rs-options label,.rs .rs-form .rs-options label { display:grid; min-width:0; align-content:start; gap:5px; color:var(--text); font-weight:550; font-size:.9rem; }

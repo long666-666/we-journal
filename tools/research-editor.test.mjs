@@ -14,7 +14,7 @@ after(async () => {
   if (dirname(root) === tmpdir()) await rm(root, { recursive: true, force: true })
 })
 for (const folder of ['server', '.wejourney']) await mkdir(join(root, folder))
-for (const file of ['modelConnection.mjs', 'researchModel.mjs']) {
+for (const file of ['modelConnection.mjs', 'researchBudget.mjs', 'researchModel.mjs']) {
   await copyFile(new URL('../server/' + file, import.meta.url), join(root, 'server', file))
 }
 await writeFile(join(root, '.wejourney/model-settings.json'), JSON.stringify({ model: 'test', endpoint: 'https://mock.invalid/editor' }))

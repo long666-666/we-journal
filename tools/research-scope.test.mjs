@@ -51,7 +51,7 @@ test('rejects duplicate and invalid input keys, excess batches, wrong speakers a
 const root=await mkdtemp(join(tmpdir(),'wejourney-topic-scope-'))
 after(()=>rm(root,{recursive:true,force:true}))
 for(const folder of ['server','.wejourney'])await mkdir(join(root,folder))
-for(const file of ['modelConnection.mjs','researchModel.mjs'])await copyFile(new URL('../server/'+file,import.meta.url),join(root,'server',file))
+for(const file of ['modelConnection.mjs','researchBudget.mjs','researchModel.mjs'])await copyFile(new URL('../server/'+file,import.meta.url),join(root,'server',file))
 await writeFile(join(root,'.wejourney/model-settings.json'),JSON.stringify({model:'test',endpoint:'https://mock.invalid/scope'}))
 const {researchModelMiddleware}=await import(pathToFileURL(join(root,'server/researchModel.mjs')).href)
 async function post() {

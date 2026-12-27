@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { failure, isLocalRequest, jsonBody, readModelSettings, reply, requestModel } from './modelConnection.mjs'
+import { failure, isLocalRequest, isPrivateModelHost, jsonBody, readModelSettings, reply, requestModel } from './modelConnection.mjs'
 
 const settingsPath = '/api/settings/image'
 const generationPath = '/api/images/generate'
@@ -26,8 +26,8 @@ function endpointOf(input) {
   if (typeof input !== 'string' || input.length > 500) return null
   try {
     const url = new URL(input.trim())
-    if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback.has(url.hostname))) ||
-      url.username || url.password || url.search || url.hash) return null
+    if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && isPrivateModelHost(url.hostname))) ||
+      url.username || url.password || url.hash) return null
     const path = url.pathname.replace(/\/+$/, '')
     url.pathname = !path ? '/v1/images/generations' :
       /\/v\d+(?:beta\d*)?$/i.test(path) ? path + '/images/generations' : path
@@ -75,7 +75,7 @@ function saveImageSettings(input) {
   const write = pendingWrite.then(async () => {
     const endpoint = endpointOf(input?.endpoint)
     const model = nameOf(input?.model)
-    if (!endpoint) throw failure(400, '请输入有效的 HTTPS 生图地址。回环地址可使用 HTTP。')
+    if (!endpoint) throw failure(400, '请输入有效的生图地址。公网请使用 HTTPS；本机、局域网和私有地址可使用 HTTP。')
     if (!model) throw failure(400, '请输入正确的生图模型名称。')
     const newKey = input.apiKey === undefined ? '' : keyOf(input.apiKey)
     if (newKey === null) throw failure(400, 'API 密钥格式无效。')

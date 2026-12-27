@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { readFileSync } from 'node:fs';
 import { journalModelMiddleware } from './server/journalModel.mjs';
 import { journalJobsMiddleware, startJournalJobs } from './server/journalJobs.mjs';
 import { modelSettingsMiddleware } from './server/modelConnection.mjs';
@@ -11,6 +12,10 @@ import { researchModelMiddleware } from './server/researchModel.mjs';
 import { researchLiteratureMiddleware } from './server/researchLiterature.mjs';
 import { portraitModelMiddleware } from './server/portraitModel.mjs';
 import { wechatSourceMiddleware } from './server/wechatSource.mjs';
+import { projectUpdateMiddleware } from './server/projectUpdate.mjs';
+import { annualReportMiddleware } from './server/annualReport.mjs';
+
+const packageVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 
 function registerModelEndpoints(server) {
   startJournalJobs();
@@ -18,6 +23,7 @@ function registerModelEndpoints(server) {
   server.middlewares.use(modelSettingsMiddleware);
   server.middlewares.use(generationSettingsMiddleware);
   server.middlewares.use(researchModelMiddleware);
+  server.middlewares.use(annualReportMiddleware);
   server.middlewares.use(researchLiteratureMiddleware);
   server.middlewares.use(portraitModelMiddleware);
   server.middlewares.use(journalJobsMiddleware);
@@ -26,6 +32,7 @@ function registerModelEndpoints(server) {
   server.middlewares.use(topicKeywordsMiddleware);
   server.middlewares.use(imageModelMiddleware);
   server.middlewares.use(wechatSourceMiddleware);
+  server.middlewares.use(projectUpdateMiddleware);
   server.middlewares.use('/api', (_req, res) => {
     res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ error: '当前服务没有这个 API 接口。' }));
@@ -33,6 +40,9 @@ function registerModelEndpoints(server) {
 }
 
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(packageVersion),
+  },
   // Revalidate the entry page after a rebuild, even on the same local port.
   preview: { headers: { 'Cache-Control': 'no-cache' } },
   server: {

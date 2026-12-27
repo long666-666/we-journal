@@ -19,6 +19,8 @@ import { researchModelMiddleware } from './researchModel.mjs'
 import { researchLiteratureMiddleware } from './researchLiterature.mjs'
 import { portraitModelMiddleware } from './portraitModel.mjs'
 import { wechatSourceMiddleware } from './wechatSource.mjs'
+import { projectUpdateMiddleware } from './projectUpdate.mjs'
+import { annualReportMiddleware } from './annualReport.mjs'
 
 const appRoot = fileURLToPath(new URL('../', import.meta.url))
 const distRoot = resolve(appRoot, 'dist')
@@ -123,8 +125,10 @@ async function serveStatic(req, res) {
 
 const middlewares = [
   modelSettingsMiddleware,
+  projectUpdateMiddleware,
   generationSettingsMiddleware,
   researchModelMiddleware,
+  annualReportMiddleware,
   researchLiteratureMiddleware,
   portraitModelMiddleware,
   journalJobsMiddleware,

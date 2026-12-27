@@ -26,7 +26,8 @@ export type ResearchLog = {
 }
 const logKey = 'wejourney.research.log.v1'
 const listeners = new Set<()=>void>()
-let current: AbortController | undefined
+type ActiveRun = { controller: AbortController; kind: 'research' | 'rewrite' }
+const activeRuns = new Map<string, ActiveRun>()
 let logs: ResearchLog[] = []
 if (typeof window !== 'undefined') {
   try {
@@ -56,21 +57,41 @@ function record(entry:ResearchLog) {
   try { localStorage.setItem(logKey, JSON.stringify(logs)) } catch { /* keep progress in memory */ }
   for (const listener of listeners) listener()
 }
-export const cancelRun = () => current?.abort()
+/** Cancel one task by id; with no id (legacy callers) cancel every active research task. */
+export const cancelRun = (id?: string) => {
+  if (id) { activeRuns.get(id)?.controller.abort(); return }
+  for (const run of activeRuns.values()) run.controller.abort()
+}
 
-async function api<T>(path:string, body:unknown, signal:AbortSignal) {
+function claimRun(id: string, kind: ActiveRun['kind']) {
+  if ([...activeRuns.values()].some(run => run.kind === kind)) {
+    throw Error(kind === 'research' ? '另一份研究正在进行，请等待它完成或先停止。' : '另一份写作任务正在进行，请等待它完成或先停止。')
+  }
+  const controller = new AbortController()
+  activeRuns.set(id, { controller, kind })
+  return controller
+}
+
+type BudgetContext = { id:string; maxCalls:number; maxTokens:number }
+async function api<T>(path:string, body:unknown, signal:AbortSignal, budget?:BudgetContext) {
   const started=Date.now()
   let response
   try {
-    response = await fetch('/api/research/'+path, { method:'POST', headers: { 'Content-Type':'application/json' },
-      body: JSON.stringify(body), signal:AbortSignal.any([signal,AbortSignal.timeout(path==='write'?285_000:195_000)]) })
+    const headers:Record<string,string> = { 'Content-Type':'application/json' }
+    if (budget) {
+      headers['X-Wejourney-Run'] = budget.id
+      headers['X-Wejourney-Budget-Calls'] = String(budget.maxCalls)
+      headers['X-Wejourney-Budget-Tokens'] = String(budget.maxTokens)
+    }
+    response = await fetch('/api/research/'+path, { method:'POST', headers,
+      body: JSON.stringify(body), signal:AbortSignal.any([signal,AbortSignal.timeout(path==='write'?330_000:240_000)]) })
   } catch (error) {
     signal.throwIfAborted()
     throw Object.assign(Error(error instanceof Error && error.name === 'TimeoutError' ? '模型响应超时。可重试，已完成的阅读批次会保留。' : '研究服务未连接，请检查本机服务。'),{status:error instanceof Error && error.name==='TimeoutError'?504:503})
   }
   const data = await response.json().catch(()=>null)
   if (!response.ok || !data) throw Object.assign(Error(response.status === 404 ? '本机服务尚未加载 Skill 接口，请重启 wejourney。'
-    : data?.error || '没有收到有效的研究结果，请重试。'),{status:response.status,modelCalls:data?.modelCalls})
+    : data?.error || '没有收到有效的研究结果，请重试。'),{status:response.status,code:data?.code,modelCalls:data?.modelCalls})
   // A final writing request may include an additional editing or repair call.
   if (path!=='create') recordWorkSample('research',(Date.now()-started)/(Number.isSafeInteger(data.modelCalls)&&data.modelCalls>0?data.modelCalls:1))
   return data as T
@@ -201,7 +222,8 @@ const browserStorage:ResearchStorage={
 type Written=Pick<ResearchResult,'title'|'abstract'|'sections'|'conclusion'|'repaired'|'edited'|'editFailed'> & {modelCalls?:number}
 
 export async function writePaper(skill:ResearchSkill, result:ResearchResult, start:string, end:string, messageCount:number,
-  signal:AbortSignal,meter=new StudyMeter(),notify:(line:string)=>void=()=>{},portraitHints:readonly string[]=[]) {
+  signal:AbortSignal,meter=new StudyMeter(),notify:(line:string)=>void=()=>{},portraitHints:readonly string[]=[],runId?:string) {
+  const budget:BudgetContext|undefined=runId?{id:runId,maxCalls:meter.budget.maxCalls,maxTokens:meter.budget.maxTokens}:undefined
   const {method,limitations}=result
   if(result.investigation?.insufficient)throw Error('补查后证据不足。请调整研究问题或日期后重新分析。')
   const questions=result.investigation?.questions
@@ -247,7 +269,7 @@ export async function writePaper(skill:ResearchSkill, result:ResearchResult, sta
     signal.throwIfAborted()
     const slot=meter.reserve(input,limit)
     try{
-      const data=await api<Written>('write',{...input,result:{...input.result,callLimit:slot.limit}},signal)
+      const data=await api<Written>('write',{...input,result:{...input.result,callLimit:slot.limit}},signal,budget)
       slot.settle(data.modelCalls??1)
       return data
     }catch(error){
@@ -302,13 +324,11 @@ export async function writePaper(skill:ResearchSkill, result:ResearchResult, sta
 // the saved evidence without another full read, even after a page reload.
 export async function rewriteResearch(report:ResearchReport,skill:ResearchSkill,permission?:WritingPermission,
   storage:Pick<ResearchStorage,'saveReport'>=browserStorage) {
-  if(current)throw Error('另一份研究正在进行，请等待它完成或先停止。')
   const draft=draftReason(report)
   if(draft==='insufficient')throw Error(draftExplanation(report))
   const meter=new StudyMeter()
   const id=crypto.randomUUID(),started=Date.now()
-  const controller=new AbortController()
-  current=controller
+  const controller=claimRun(id,'rewrite')
   const {signal}=controller
   const trace=['沿用已保存的统计和写作材料，未重新阅读聊天。']
   const log=(status:Status,detail:string,link?:string)=>record({
@@ -320,7 +340,7 @@ export async function rewriteResearch(report:ResearchReport,skill:ResearchSkill,
     log('running',trace[0])
     const background=await approvedBackground(permission,skill,report.contactId,report.demo,report.start,report.end)
     const prose=await writePaper(skill,report,report.start,report.end,report.messageCount,signal,meter,
-      line=>{trace.push(line);log('running',line)},background)
+      line=>{trace.push(line);log('running',line)},background,id)
     signal.throwIfAborted()
     const investigation=report.investigation&&{...report.investigation,calls:meter.calls,tokens:meter.tokens,trace}
     const next={...report,...prose,skill,investigation,id,ai:true,authorError:undefined,createdAt:new Date().toISOString()}
@@ -331,11 +351,10 @@ export async function rewriteResearch(report:ResearchReport,skill:ResearchSkill,
     const detail=signal.aborted?'已停止写作，原记录仍保留。':error instanceof Error&&error.message?error.message:'写作未完成，请稍后重试。'
     log(signal.aborted?'cancelled':draft?'partial':'failed',detail,report.id)
     throw Error(detail)
-  } finally {current=undefined}
+  } finally {activeRuns.delete(id)}
 }
 
 export async function runResearch(options:RunOptions,storage:ResearchStorage=browserStorage) {
-  if(current) throw Error('另一份研究正在进行，请等待它完成或先停止。')
   const {contact,start,end,demo}=options
   const meter=new StudyMeter(options.budget)
   const skill=effectiveSkill(checkSkill(options.skill))
@@ -349,9 +368,8 @@ export async function runResearch(options:RunOptions,storage:ResearchStorage=bro
   if(new Set(messages.map(m=>m.id)).size!==messages.length) throw Error('选区含重复消息编号，请检查档案。')
   const plan=ai?planReading(messages,skill):undefined
   const estimate=estimateRun(skill,plan,meter.budget)
-  const controller=new AbortController()
-  current=controller
   const id=crypto.randomUUID()
+  const controller=claimRun(id,'research')
   const started=Date.now()
   let entry:ResearchLog={id,name:skill.name,time:new Date(started).toISOString(),status:'running',phase:'筛选',estimate,
     detail:'',done:0,total:0,history:[],demo}
@@ -365,6 +383,7 @@ export async function runResearch(options:RunOptions,storage:ResearchStorage=bro
     await new Promise(resolve=>setTimeout(resolve,30))
     controller.signal.throwIfAborted()
     const {signal}=controller
+    const runBudget:BudgetContext={id,maxCalls:meter.budget.maxCalls,maxTokens:meter.budget.maxTokens}
     const keywords=candidateIndices(skill,messages).filter(i=>skill.kind!=='topic'||skill.focus==='both'||messages[i].sender===skill.focus)
     const coverage:ResearchCoverage={total:messages.length,readable:messages.filter(hasChatText).length,keywordHits:keywords.length,
       reviewed:0,batches:0,cached:0,accepted:0,rejected:0,uncertain:0,merged:0}
@@ -385,7 +404,7 @@ export async function runResearch(options:RunOptions,storage:ResearchStorage=bro
       if(!config) throw Error('请先配置文本模型 API，或改用快速分析。')
       if(meter.budget.rounds && plan.windows.length>1 && canInvestigate(skill) && skill.intent==='study'){
         const found=await discover(skill,messages,keywords,{...config,contact:contact.id,demo,start,end},storage,meter,signal,
-          plan.windows.length,body=>api<{leads:ResearchLead[]}>('explore',body,signal),line=>step('主动调查',line))
+          plan.windows.length,body=>api<{leads:ResearchLead[]}>('explore',body,signal,runBudget),line=>step('主动调查',line))
         study=found.skill
         leads=found.leads
       }
@@ -396,7 +415,7 @@ export async function runResearch(options:RunOptions,storage:ResearchStorage=bro
         batch=>{
           const body={skill:criteria,...batch}
           meter.reserve(body)
-          return api('extract',body,signal)
+          return api('extract',body,signal,runBudget)
         },
         {get:storage.getCheck,save:storage.saveCheck},
         (done,cached,targets,split)=>step('全文阅读','已核对 '+targets+' / '+plan.pieces.length+' 个文本片段，复用 '+cached+' 批。'+(split?'已拆分 '+split+' 个未完成批次。':''),{done}),meter.budget.concurrency)
@@ -407,7 +426,7 @@ export async function runResearch(options:RunOptions,storage:ResearchStorage=bro
         (result.split?'自动拆分 '+result.split+' 次。':'')+'提取 '+events.length+' 条观察。')
       if(meter.budget.scopeReview && plan.windows.length>1 && canInvestigate(skill) && skill.intent==='study'){
         const guarded=await reviewScope(study,messages,events,{...config,contact:contact.id,demo},storage,meter,signal,
-          body=>api<ScopeResponse>('scope',body,signal),line=>step('核对主题',line))
+          body=>api<ScopeResponse>('scope',body,signal,runBudget),line=>step('核对主题',line))
         events=guarded.events
         scopeNote=guarded.note
       }
@@ -430,7 +449,7 @@ export async function runResearch(options:RunOptions,storage:ResearchStorage=bro
     if(ai && meter.budget.rounds && canInvestigate(study) && (result.events?.length||keywords.length||leads.length)) {
       step('主动调查','按选中的好友和日期回查线索。')
       result.investigation=await investigate(study,messages,result.events??[],{contactId:contact.id,start,end},meter,signal,
-        body=>api<InquiryAnswer>('inquire',body,signal),line=>progress('主动调查',line),keywords,leads)
+        body=>api<InquiryAnswer>('inquire',body,signal,runBudget),line=>progress('主动调查',line),keywords,leads)
       const count=result.investigation.chapters.length
       if(count){
         step('章节规划','选定 '+count+' 节，各节原话可以在个人版中回看。')
@@ -460,7 +479,7 @@ export async function runResearch(options:RunOptions,storage:ResearchStorage=bro
       try {
         const hints=await approvedBackground(options.background,skill,contact.id,demo,start,end)
         Object.assign(report,await writePaper(skill,result,start,end,messages.length,controller.signal,meter,
-          line=>progress(line.startsWith('合并')?'撰写':'分章写作',line),hints),{ai:true})
+          line=>progress(line.startsWith('合并')?'撰写':'分章写作',line),hints,id),{ai:true})
         step('撰写',report.editFailed?'独立审稿未完成，已保留通过校验的初稿。':report.edited?'已完成独立审稿，正文通过指标、引用和格式校验。':'正文已通过指标、引用和格式校验。')
       } catch (error) {
         controller.signal.throwIfAborted()
@@ -482,5 +501,5 @@ export async function runResearch(options:RunOptions,storage:ResearchStorage=bro
     const detail=stopped?'已停止。相同范围重新运行可复用完成的批次。':error instanceof Error?error.message:'研究运行失败，请重试。'
     step(entry.phase,detail,{status:stopped?'cancelled':'failed'})
     throw Error(detail)
-  } finally { current=undefined }
+  } finally { activeRuns.delete(id) }
 }

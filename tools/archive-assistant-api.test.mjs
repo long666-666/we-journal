@@ -71,7 +71,7 @@ test('both endpoints use the shared local-only middleware with an isolated mock 
   const root = await mkdtemp(join(tmpdir(), 'wejourney-archive-test-'))
   t.after(() => rm(root, { recursive:true, force:true }))
   for (const folder of ['server','.wejourney']) await mkdir(join(root,folder))
-  for (const file of ['modelConnection.mjs','researchModel.mjs','archiveAssistant.mjs']) {
+  for (const file of ['modelConnection.mjs','researchModel.mjs','researchBudget.mjs','archiveAssistant.mjs']) {
     await copyFile(new URL('../server/'+file,import.meta.url),join(root,'server',file))
   }
   const endpoint = 'https://mock.invalid/chat'

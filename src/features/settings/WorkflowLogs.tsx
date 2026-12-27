@@ -263,7 +263,7 @@ export default function WorkflowLogs({ demo }: { demo: boolean }) {
             </div>
             <p>{item.detail}</p>
           </li>
-          {item.status==='running'&&<li><button className="button" onClick={cancelRun}>停止分析</button></li>}
+          {item.status==='running'&&<li><button className="button" onClick={()=>cancelRun(item.id)}>停止分析</button></li>}
           {item.report&&<li><a className="button" href={'#research/report/'+item.report}>{item.status==='partial'?'查看底稿与未完成原因':item.status==='done'?'阅读研究报告':'查看原记录'}</a></li>}
         </ol>
       </details>)}

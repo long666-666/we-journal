@@ -11,6 +11,7 @@ import './character-studio.css'
 
 type Props={
   contact:Contact; demo:boolean; messages:Message[]; base:string; compact?:boolean
+  title?:string
   current?:CharacterArt; memories?:PortraitMemory[]
 }
 const message=(e:unknown)=>e instanceof Error?e.message:'保存失败，请重试。'
@@ -160,7 +161,7 @@ function StudioDialog({contact,demo,base,messages,memories,current,close}:Props&
 }
 
 export function CharacterStudio(props:Props) {
-  const {contact,current,demo,compact,memories,base,messages}=props
+  const {contact,current,demo,compact,memories,base,messages,title}=props
   const [session,open]=useState<{memories:PortraitMemory[];current?:CharacterArt}>()
   const [busy,setBusy]=useState(false)
   const [error,fail]=useState('')
@@ -203,7 +204,7 @@ export function CharacterStudio(props:Props) {
     {!compact&&<button type="button" className="ca-thumb" onClick={()=>void edit()} disabled={busy} aria-label="查看漫画形象">
       {available?<img src={art} alt="" onError={()=>setFailedImage(art)}/>:<ImagePlus size={25}/>}
     </button>}
-    <div className="ca-name"><h3>{compact?'AI 画像':'漫画形象'}</h3>
+    <div className="ca-name"><h3>{title??(compact?'AI 画像':'漫画形象')}</h3>
       {(!compact||current?.forJournal)&&<small>{caption}</small>}
     </div>
     <button className={compact?'ca-link':'button'} type="button" disabled={busy} onClick={()=>void edit()}>
@@ -216,4 +217,3 @@ export function CharacterStudio(props:Props) {
     {session&&<StudioDialog {...props} {...session} close={()=>open(undefined)}/>}
   </section>
 }
-

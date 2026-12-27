@@ -1,5 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { failure, isLocalRequest, jsonBody, readModelSettings, reply, requestModel } from './modelConnection.mjs'
+import { estimatePromptTokens, readBudgetSnapshot, reserveModelCall } from './researchBudget.mjs'
+
+// One deadline covers the whole HTTP request (primary call, repair and editor),
+// so the browser never gives up while the server is still making another paid call.
+const totalTimeouts = { extract: 195_000, inquire: 160_000, write: 300_000, other: 200_000 }
+function remainingTimeout(deadline, nominal) {
+  const left = deadline - Date.now()
+  if (left <= 1000) throw Object.assign(new Error('本次研究请求已达到总时限。'), { name: 'TimeoutError' })
+  return Math.min(nominal, left)
+}
 
 const kinds = ['goodnight', 'affinity', 'dinner', 'topic']
 const charts = ['bar', 'line', 'dots', 'paired']
@@ -93,8 +103,8 @@ const editor = [
   '先用原问题检查标题、摘要、结语是否在回答同一件事。逐个核对时间顺序、事实和发言人，不把我的发言记到你头上。不同事件间没有明确先后依据，就不要自行串成故事。删去虚构细节、错误归因、重复解释和生硬的程序用语。把拗口的长句改成读给朋友听也顺口的话。能用动作表现的事情少下评语，笑点尽量落在最后。保留有依据的反差、反例、指标占位符和恰当的引用。不补新情节，不把证据不足改成确定判断。初稿已合适时可保留原文。',
 ].join('\n')
 
-function need(ok, message, status = 400) {
-  if (!ok) throw failure(status, message)
+function need(ok, message, status = 400, code) {
+  if (!ok) throw failure(status, message, code)
 }
 
 // The wire format is declarative. Never pass arbitrary properties (especially
@@ -948,42 +958,45 @@ const routes = new Map([
   ['/api/research/write', authorPlan],
 ])
 
-async function modelObject(response) {
+async function modelObject(response, onUsage) {
   if (!response.ok) {
     // Never echo the upstream body, URL or statusText. Reserve 502 for
     // malformed model output, which can benefit from smaller reading windows.
     await response.body?.cancel().catch(() => {})
     const status = response.status
-    if (status === 413) throw failure(413, '模型可接收的上下文太短，请缩小分析批次。')
-    if (status === 429) throw failure(429, '模型请求达到上限（HTTP 429），请检查配额或稍后重试。')
-    if (status === 408 || status === 504) throw failure(504, '模型服务响应超时（HTTP ' + status + '），请稍后重试。')
+    if (status === 413) throw failure(413, '模型可接收的上下文太短，请缩小分析批次。', 'CONTEXT_TOO_LONG')
+    if (status === 429) throw failure(429, '模型请求达到上限（HTTP 429），请检查配额或稍后重试。', 'RATE_LIMITED')
+    if (status === 408 || status === 504) throw failure(504, '模型服务响应超时（HTTP ' + status + '），请稍后重试。', 'UPSTREAM_TIMEOUT')
     if (status >= 500 && status !== 501 && status !== 505) {
-      throw failure(503, '模型服务暂时不可用（HTTP ' + status + '），请稍后重试。')
+      throw failure(503, '模型服务暂时不可用（HTTP ' + status + '），请稍后重试。', 'UPSTREAM_UNAVAILABLE')
     }
     const message = status === 401 || status === 403 ? '请检查 API 密钥与模型权限。'
       : status === 402 ? '请检查模型账户余额。'
       : '请检查模型名称、接口地址和请求格式。'
-    throw failure(424, '模型服务拒绝请求（HTTP ' + status + '）。' + message)
+    throw failure(424, '模型服务拒绝请求（HTTP ' + status + '）。' + message, 'UPSTREAM_REJECTED')
   }
   const error = '模型返回的数据格式无效，请重试。'
-  need(response.body, error, 502)
+  need(response.body, error, 502, 'INVALID_OUTPUT')
   const chunks = []
   let bytes = 0
   for await (const chunk of response.body) {
     bytes += chunk.byteLength
-    need(bytes <= 512_000, '模型响应超出可处理的大小，请重试。', 502)
+    need(bytes <= 512_000, '模型响应超出可处理的大小，请重试。', 502, 'OUTPUT_TOO_LARGE')
     chunks.push(chunk)
   }
-  const choice = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.choices?.[0]
-  need(choice?.finish_reason !== 'length', '模型输出达到长度限制，本批只返回了部分内容。', 502)
+  const envelope = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  onUsage?.(envelope?.usage)
+  const choice = envelope?.choices?.[0]
+  need(choice?.finish_reason !== 'length', '模型输出达到长度限制，本批只返回了部分内容。', 502, 'OUTPUT_TRUNCATED')
   const value = choice?.message?.content
-  need(typeof value === 'string', error, 502)
+  need(typeof value === 'string', error, 502, 'INVALID_OUTPUT')
   const fenced = value.trim().match(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i)
   return JSON.parse(fenced?.[1] ?? value)
 }
 
 export async function researchModelMiddleware(req, res, next) {
-  const prepare = routes.get(req.url?.split('?')[0])
+  const route = req.url?.split('?')[0]
+  const prepare = routes.get(route)
   if (!prepare) return next()
   if (!isLocalRequest(req)) return reply(res, 403, { error: '请在本机打开应用后分析。' })
   if (req.method !== 'POST') {
@@ -993,6 +1006,7 @@ export async function researchModelMiddleware(req, res, next) {
   const controller = new AbortController()
   res.once('close', () => controller.abort())
   let modelCalls = 0, planned = false
+  const deadline = Date.now() + (totalTimeouts[route?.split('/').pop()] ?? totalTimeouts.other)
   try {
     const input = await jsonBody(req, 1_048_576, {
       contentType: '请以 JSON 提交分析数据。', limit: '单批数据过长，请拆分后重试。', json: '研究请求格式无效。',
@@ -1001,16 +1015,35 @@ export async function researchModelMiddleware(req, res, next) {
     planned = !!plan.planned
     const settings = await readModelSettings()
     need(settings, '请先在设置中配置文本模型 API。', 424)
+    const runHeader = req.headers['x-wejourney-run']
+    const budget = typeof runHeader === 'string' && runHeader
+      ? { runId: runHeader, limits: { calls: req.headers['x-wejourney-budget-calls'], tokens: req.headers['x-wejourney-budget-tokens'] } }
+      : null
+    async function startCall(messages, timeout) {
+      const effectiveTimeout = remainingTimeout(deadline, timeout)
+      const reservation = budget ? await reserveModelCall(budget.runId, budget.limits, estimatePromptTokens(messages)) : null
+      try {
+        const response = await requestModel(settings, messages, controller.signal, effectiveTimeout)
+        return { response, finish: async usage => { await reservation?.settle(usage) } }
+      } catch (error) {
+        // The provider may still have received and billed the request; keep the reserved estimate.
+        await reservation?.settle(undefined)
+        throw error
+      }
+    }
     let correction
     while (true) {
       controller.signal.throwIfAborted()
-      modelCalls++
-      const response = await requestModel(settings, [
+      const messages = [
         { role: 'system', content: plan.prompt },
         { role: 'user', content: JSON.stringify({ ...plan.payload, correction }) },
-      ], controller.signal, prepare===extractionPlan ? 180_000 : prepare===inquiryPlan ? 135_000 : 90_000)
+      ]
+      const call = await startCall(messages, prepare===extractionPlan ? 180_000 : prepare===inquiryPlan ? 135_000 : 90_000)
+      const response = call.response
+      let usage
       try {
-        const draft = await modelObject(response)
+        modelCalls++
+        const draft = await modelObject(response, value => { usage = value })
         const data = plan.parse(draft)
         if (plan.review && modelCalls < plan.callLimit) {
           // Send only validated fields to a separate editing pass. Keep metric
@@ -1018,18 +1051,24 @@ export async function researchModelMiddleware(req, res, next) {
           // One editing call at most, with the checked draft as the fallback.
           try {
             controller.signal.throwIfAborted()
-            modelCalls++
-            const reviewed = await requestModel(settings, [
+            const editorMessages = [
               { role: 'system', content: plan.prompt + '\n' + editor },
               { role: 'user', content: JSON.stringify({ ...plan.payload, draft: plan.parse(draft, true) }) },
-            ], controller.signal, 90_000)
-            const answer=await modelObject(reviewed)
-            const reasons={off_topic:'正文偏离研究目标，请逐节回答问题并写明具体对象和行为。',attribution:'人物或对象与原话不符，请区分发言人、其他人和不同活动。',insufficient:'原话不足以支撑初稿，请删掉无法核实的结论。'}
-            if(answer && Object.hasOwn(reasons,answer.reject)){
-              throw Object.assign(failure(502,'独立审稿未通过。'+reasons[answer.reject]),{rejected:true})
+            ]
+            const editorCall = await startCall(editorMessages, 90_000)
+            let editorUsage
+            try {
+              modelCalls++
+              const answer = await modelObject(editorCall.response, value => { editorUsage = value })
+              const reasons={off_topic:'正文偏离研究目标，请逐节回答问题并写明具体对象和行为。',attribution:'人物或对象与原话不符，请区分发言人、其他人和不同活动。',insufficient:'原话不足以支撑初稿，请删掉无法核实的结论。'}
+              if(answer && Object.hasOwn(reasons,answer.reject)){
+                throw Object.assign(failure(502,'独立审稿未通过。'+reasons[answer.reject]),{rejected:true})
+              }
+              const finished = plan.parse(answer,false,data.sections)
+              Object.assign(data, finished, { edited: true, editFailed: false })
+            } finally {
+              await editorCall.finish(editorUsage)
             }
-            const finished = plan.parse(answer,false,data.sections)
-            Object.assign(data, finished, { edited: true, editFailed: false })
           } catch (error) {
             controller.signal.throwIfAborted()
             if(error?.rejected)throw error
@@ -1037,6 +1076,8 @@ export async function researchModelMiddleware(req, res, next) {
           }
         }
         if (planned) data.modelCalls = modelCalls
+        await call.finish(usage)
+        if (budget) data.budget = await readBudgetSnapshot(budget.runId)
         return reply(res, 200, correction ? { ...data, repaired: true } : data)
       } catch (error) {
         // Rebuild a malformed narrative once from the same trusted materials.
@@ -1046,14 +1087,21 @@ export async function researchModelMiddleware(req, res, next) {
         if (correction) throw failure(502, '自动修订一次后仍未通过校验。' + issue)
         if (plan.callLimit && modelCalls >= plan.callLimit) throw failure(502, issue)
         correction = issue
+      } finally {
+        await call.finish(usage)
       }
     }
   } catch (error) {
     if (controller.signal.aborted) return
-    const fail = (status, message) => reply(res, status, { error:message, ...(planned ? { modelCalls } : {}) })
-    if (Number.isInteger(error.status)) return fail(error.status, error.message)
-    if (error.name === 'TimeoutError') return fail(504, '本批研究请求超时，请稍后重试。')
-    if (error instanceof SyntaxError) return fail(502, '模型返回的 JSON 数据格式无效，请重试。')
-    return fail(503, '连接文本模型失败，请检查设置与网络后重试。')
+    const fail = (status, message, code) => reply(res, status, { error:message, code, ...(planned ? { modelCalls } : {}) })
+    if (Number.isInteger(error.status)) {
+      const fallback = error.status === 413 ? 'CONTEXT_TOO_LONG' : error.status === 429 ? 'RATE_LIMITED'
+        : error.status === 504 ? 'UPSTREAM_TIMEOUT' : error.status === 503 ? 'UPSTREAM_UNAVAILABLE'
+          : error.status === 424 ? 'UPSTREAM_REJECTED' : error.status === 502 ? 'INVALID_OUTPUT' : 'REQUEST_REJECTED'
+      return fail(error.status, error.message, error.code ?? fallback)
+    }
+    if (error.name === 'TimeoutError') return fail(504, '本批研究请求超时，请稍后重试。', 'UPSTREAM_TIMEOUT')
+    if (error instanceof SyntaxError) return fail(502, '模型返回的 JSON 数据格式无效，请重试。', 'INVALID_OUTPUT')
+    return fail(503, '连接文本模型失败，请检查设置与网络后重试。', 'UPSTREAM_UNAVAILABLE')
   }
 }

@@ -16,6 +16,7 @@ import { Annual, ArchiveSearch, Chat, ContactProfile, Dashboard } from './featur
 import Library from './features/library/Library';
 import { getBooks } from './features/library/books';
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage'));
+const WorkflowLogsPage = lazy(() => import('./features/settings/WorkflowLogsPage'));
 const Research = lazy(() => import('./features/research/Research'));
 const Portraits = lazy(() => import('./features/portraits/Portraits'));
 const ArchiveAssistant = lazy(() => import('./features/assistant/ArchiveAssistant'));
@@ -142,11 +143,7 @@ export default function App() {
     return () => window.removeEventListener('hashchange', changed);
   }, []);
   useEffect(() => {
-    if (route.view === 'settings' && route.contactId === 'workflow-log') {
-      document.getElementById('workflow-log')?.scrollIntoView({ block: 'start' });
-    } else {
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    }
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [route]);
   useEffect(() => {
     const jobs = profileJobs.current;
@@ -349,8 +346,9 @@ export default function App() {
   }
 
   const title = route.view === 'home' ? '和朋友聊过的这些年'
-    : navigation.find(item => item.view === route.view)?.name
-      ?? (route.view === 'settings' ? '设置' : contact?.kind === 'group' ? '群聊档案' : '好友档案');
+    : route.view === 'settings' ? (route.contactId === 'workflow-log' ? '后台日志' : '设置')
+      : navigation.find(item => item.view === route.view)?.name
+        ?? (contact?.kind === 'group' ? '群聊档案' : '好友档案');
   const home = <Dashboard archive={archive} demo={!storedArchive} onOpenContact={(id) => navigate('contact', id)} onOpenJournal={(id) => navigate('journal', id)} />;
   let page = home;
   const genderSummary = (id: string) => {
@@ -359,8 +357,10 @@ export default function App() {
     try { return describePair(pair, readGenderSettings(id, !storedArchive)); }
     catch { return describePair(pair); }
   };
-  if (route.view === 'galaxy') page = <Galaxy archive={archive} genderSummary={genderSummary} demo={!storedArchive} selectedId={selectedId} onSelect={setSelectedId} onOpenContact={(id) => navigate('contact', id)} onOpenJournal={(id) => navigate('journal', id)} />;
-  if (route.view === 'annual') page = <Annual archive={archive} onOpenContact={(id) => navigate('contact', id)} />;
+  if (route.view === 'galaxy') page = <Galaxy archive={archive} genderSummary={genderSummary} demo={!storedArchive} selectedId={selectedId} onSelect={setSelectedId} onOpenContact={(id) => navigate('contact', id)} onOpenJournal={(id) => navigate('journal', id)} onChapter={(chapterId) => {
+    if (selectedId) navigate('journal', selectedId, chapterId);
+  }} />;
+  if (route.view === 'annual' && !archivePending) page = <Annual archive={archive} demo={!storedArchive} onOpenContact={(id) => navigate('contact', id)} onOpenChat={openChat} />;
   if (route.view === 'search') page = <ArchiveSearch archive={archive} onOpenChat={openChat} />;
   if (route.view === 'assistant') page = <Suspense fallback={<div className="workspace" role="status">正在打开聊天助手…</div>}>
     {!archivePending && <ArchiveAssistant archive={archive} demo={!storedArchive}
@@ -413,22 +413,27 @@ export default function App() {
   if (((route.view === 'chat' || route.view === 'contact') && !contact) || (route.view === 'journal' && contact?.kind !== 'private')) {
     page = <section className="workspace"><h1>找不到这份档案</h1><a className="button" href="#home">返回首页</a></section>;
   }
-  if (route.view === 'settings') page = <Suspense fallback={<div className="workspace" role="status">正在打开设置…</div>}><SettingsPage demo={!storedArchive}
-    background={!archivePending && <BackgroundLibrary contacts={archive.contacts} demo={!storedArchive} onOpen={setBackgroundId} />}
-    openGenerationLimits={route.contactId === 'generation-limits'}
-    sourceNames={sourceNames}
-    autoSync={autoSync}
-    canConnect={Boolean(picker)}
-    updating={updating || archivePending}
-    onImport={() => setImportOpen(true)}
-    onConnect={() => void connectFiles()}
-    onRefresh={() => void refresh()}
-    onDisconnect={disconnectFiles}
-    onToggleSync={toggleSync}
-    onLocalArchive={importLocalArchive}
-    contactCount={storedArchive?.contacts.length ?? 0}
-    messageCount={storedArchive?.messages.length ?? 0}
-  /></Suspense>;
+  if (route.view === 'settings') {
+    const showingLogs = route.contactId === 'workflow-log';
+    page = <Suspense fallback={<div className="workspace" role="status">{showingLogs ? '正在打开后台日志…' : '正在打开设置…'}</div>}>
+      {showingLogs ? <WorkflowLogsPage demo={!storedArchive} /> : <SettingsPage
+        background={!archivePending && <BackgroundLibrary contacts={archive.contacts} demo={!storedArchive} onOpen={setBackgroundId} />}
+        openGenerationLimits={route.contactId === 'generation-limits'}
+        sourceNames={sourceNames}
+        autoSync={autoSync}
+        canConnect={Boolean(picker)}
+        updating={updating || archivePending}
+        onImport={() => setImportOpen(true)}
+        onConnect={() => void connectFiles()}
+        onRefresh={() => void refresh()}
+        onDisconnect={disconnectFiles}
+        onToggleSync={toggleSync}
+        onLocalArchive={importLocalArchive}
+        contactCount={storedArchive?.contacts.length ?? 0}
+        messageCount={storedArchive?.messages.length ?? 0}
+      />}
+    </Suspense>;
+  }
 
   return <div className="app-shell">
     <aside className="app-sidebar">
@@ -446,7 +451,7 @@ export default function App() {
         <div className="topbar-heading">
           <h1 className="topbar-title">{title}</h1>
           {route.view === 'library' && !archivePending && <span className="library-count">{archive.contacts.filter(person => person.kind === 'private').length} 本</span>}
-          {storedArchive === null && route.view !== 'settings' && <span className="demo-label">演示档案</span>}
+          {storedArchive === null && (route.view !== 'settings' || route.contactId === 'workflow-log') && <span className="demo-label">演示档案</span>}
         </div>
         {route.view !== 'settings' && <div className="topbar-actions">
           <button className="button sync-button" type="button" role="switch" aria-checked={autoSync} disabled={archivePending} onClick={toggleSync}>实时同步<span className="switch-track" aria-hidden="true" /></button>

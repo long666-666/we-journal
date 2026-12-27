@@ -10,8 +10,8 @@ const testPath = settingsPath + '/test'
 const loopback = new Set(['localhost', '127.0.0.1', '[::1]'])
 let pendingWrite = Promise.resolve()
 
-export function failure(status, message) {
-  return Object.assign(new Error(message), { status })
+export function failure(status, message, code) {
+  return Object.assign(new Error(message), code ? { status, code } : { status })
 }
 
 export function isLocalRequest(req) {
@@ -52,13 +52,32 @@ export async function jsonBody(req, limit, messages) {
   }
 }
 
+/**
+ * HTTP is acceptable for loopback, LAN, link-local and private IPv6 model servers.
+ * Public internet endpoints still need HTTPS so API keys are not sent in clear text.
+ */
+export function isPrivateModelHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
+  if (!host || host === 'localhost' || host === '::1') return true
+  if (!host.includes('.') && !host.includes(':')) return true
+  if (/\.(?:local|lan|internal|home\.arpa)$/.test(host)) return true
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
+  if (v4 && v4.slice(1).every(part => Number(part) <= 255)) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])]
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) || (a === 169 && b === 254)
+  }
+  if (host.includes(':')) return /^(?:f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:)/.test(host)
+  return false
+}
+
 function endpointOf(input, fromEnv = false) {
   if (typeof input !== 'string' || input.length > 500) return null
   try {
     const url = new URL(input.trim())
-    const insecureAllowed = fromEnv || loopback.has(url.hostname)
+    const insecureAllowed = fromEnv || isPrivateModelHost(url.hostname)
     if ((url.protocol !== 'https:' && !(insecureAllowed && url.protocol === 'http:')) ||
-      url.username || url.password || url.search || url.hash) return null
+      url.username || url.password || url.hash) return null
     const path = url.pathname.replace(/\/+$/, '')
     url.pathname = !path ? '/v1/chat/completions' :
       /\/v\d+(?:beta\d*)?$/i.test(path) ? path + '/chat/completions' : path
@@ -112,7 +131,7 @@ function publicSettings(config) {
 
 function inputSettings(input, previous) {
   const endpoint = endpointOf(input?.endpoint)
-  if (!endpoint) throw failure(400, '请输入有效的 HTTPS 接口地址。回环地址可使用 HTTP，API 密钥请填写在密钥栏。')
+    if (!endpoint) throw failure(400, '请输入有效的接口地址。公网请使用 HTTPS；本机、局域网和私有地址可使用 HTTP。API 密钥请填写在密钥栏。')
   const model = modelOf(input?.model)
   if (!model) throw failure(400, '请输入有效的模型名称。')
   const key = input.apiKey === undefined ? '' : keyOf(input.apiKey)
